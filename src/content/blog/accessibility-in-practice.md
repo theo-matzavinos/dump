@@ -2,7 +2,7 @@
 title: "Making the whole interaction accessible"
 description: "Follow one task from a named Edit button through a modal editor, error and status messages, and a sensible focus destination after every action."
 pubDate: "2026-10-06T10:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - accessibility
   - angular
@@ -10,11 +10,17 @@ audience:
   - frontend
 ---
 
-Someone is using the task list with only a keyboard and a screen reader. They Tab to a button, and the screen reader says "button", but not what it does. They press it anyway. An editor opens, but their keyboard is still on the list behind it. They delete the task from the editor, the button they came from disappears, and focus falls back to the start of the page. Every screenshot of this interface looks fine. The task still failed.
+Someone is using the task list with only a keyboard and a screen reader. They Tab to a button. The screen reader says "button", but not what it does. They press it anyway. An editor opens. But their keyboard is still on the list behind it. They delete the task from the editor. The button they came from disappears. Focus falls back to the start of the page. Every screenshot of this interface looks fine. The task still failed.
 
-So this article checks one thing: can someone get all the way through a task, from finding the right control to knowing where they ended up? It builds the task list's Edit, Delete, and complete actions, and checks each step along the way.
+So this article checks one thing: can someone get all the way through a task, from finding the right control to knowing where they ended up? It builds three of the task list's actions:
 
-You'll need the [component composition article](/dump/blog/angular-component-composition/) for Angular's `input()`, `output()`, and how the page and the task editor split the task data. The examples use Angular 22.2.1 and the [styling article's Tailwind 4 setup and dark and light palette](/dump/blog/frontend-evolution-styling/#define-the-shared-palette-once). You can skip over the long `class="…"` strings; they only control appearance, and the [Contrast, target size, and zoom](#contrast-target-size-and-zoom) section explains the few that matter here.
+- Edit
+- Delete
+- complete
+
+The article checks each step along the way.
+
+You'll need the [component composition article](/dump/blog/angular-component-composition/) for Angular's `input()` and `output()`, and for how the page and the task editor split the task data. The examples use Angular 22.2.1 and the [styling article's Tailwind 4 setup and dark and light palette](/dump/blog/frontend-evolution-styling/#define-the-shared-palette-once). You can skip over the long `class="…"` strings, because they only control appearance. The [Contrast, target size, and zoom](#contrast-target-size-and-zoom) section explains the few that matter here.
 
 ## Contents
 
@@ -32,9 +38,15 @@ You'll need the [component composition article](/dump/blog/angular-component-com
 
 Imagine a button drawn as a pencil. A sighted person sees the drawing and guesses "edit this task". A screen reader can't see the drawing, so that guess never reaches its user.
 
-A screen reader is one kind of **assistive technology**: software or hardware that lets people use a computer in ways other than looking at the screen and using a mouse. Voice control software, which lets someone say "click Edit", and switch devices, which let someone operate everything with one or two buttons, are others.
+A screen reader is one kind of **assistive technology**: software or hardware that lets people use a computer in ways other than looking at the screen and using a mouse. Voice control software is another kind, which lets someone say "click Edit". Switch devices are a third, which let someone operate everything with one or two buttons.
 
-These programs don't read pixels or HTML. They ask the operating system questions such as "what's on screen?", "what has focus?", and "what is this thing called?". The operating system interface that answers them is an **accessibility API**. For a web page, the browser supplies the answers, and it builds them from the **accessibility tree**: a simplified version of the DOM that keeps the useful parts, such as buttons, headings, text, and form fields, and leaves out wrappers that exist only for layout.
+These programs don't read pixels or HTML. They ask the operating system questions such as:
+
+- "what's on screen?"
+- "what has focus?"
+- "what is this thing called?"
+
+The operating system interface that answers those questions is an **accessibility API**. For a web page, the browser supplies the answers. It builds them from the **accessibility tree**: a simplified version of the DOM. The tree keeps the useful parts, such as buttons, headings, text, and form fields. The tree leaves out wrappers that exist only for layout.
 
 So the same page exists in three forms:
 
@@ -52,7 +64,7 @@ For each control in that tree, three properties matter most:
 
 ### Accessible names
 
-The **accessible name** is the label the browser works out for an element. A screen reader reads it out, and voice control software listens for it. A button's text usually becomes its name, and a `<label>` linked to a text field becomes that field's name.
+The **accessible name** is the label the browser works out for an element. A screen reader reads it out. Voice control software listens for it. A button's text usually becomes its name. A `<label>` linked to a text field becomes that field's name.
 
 When there's no suitable text, ARIA can supply one. **ARIA** (Accessible Rich Internet Applications) is a set of HTML attributes, most of them starting with `aria-`, that change what the accessibility tree reports about an element. They don't change how the element looks or behaves. Two of them set the name:
 
@@ -70,11 +82,15 @@ For example, this dialog gets its name from its heading:
 </dialog>
 ```
 
-A screen reader announces the dialog as "Edit task title, dialog". `aria-label="Edit task title"` would give it the same name, but then the heading and the attribute are two copies of the same text that can drift apart. When visible text already says the right thing, point to it with `aria-labelledby`. For form fields, use a native `<label>`.
+A screen reader announces the dialog as "Edit task title, dialog". `aria-label="Edit task title"` would give it the same name. But then the heading and the attribute are two copies of the same text, which can drift apart. When visible text already says the right thing, point to it with `aria-labelledby`. For form fields, use a native `<label>`.
 
-How a name is spoken depends on the screen reader and its settings. The name is the information; the exact sentence isn't up to you.
+How a name is spoken depends on the screen reader and its settings. The name is the information. The exact sentence isn't up to you.
 
-An icon-only button with no name is announced as just "button". The icon looks obvious on screen, but the browser has no way to turn a drawing into a name. Giving it a name fixes that one problem, but the keyboard, the feedback, and the focus still need checking, and the rest of this article covers them.
+An icon-only button with no name is announced as just "button". The icon looks obvious on screen. But the browser has no way to turn a drawing into a name. Giving the button a name fixes that one problem. The rest of this article covers what still needs checking:
+
+- the keyboard
+- the feedback
+- the focus
 
 ## Use the native element for the job
 
@@ -83,11 +99,11 @@ Pick the HTML element that matches what the control does:
 - A `<button>` performs an action.
 - An `<a href="…">` goes to another location.
 - An `<input type="checkbox">` is a checked or unchecked choice.
-- A `<label>` names its control, and clicking the label activates the control too.
+- A `<label>` names its control. Clicking the label activates the control too.
 
 These elements come with behavior as well as a role. A button can be reached with Tab and pressed with Enter or Space. A checkbox reports whether it's checked. A link can be opened in a new tab.
 
-A clickable `<div>` gets none of that. Adding `role="button"` makes the accessibility tree call it a button, but it still can't be reached with Tab, and Enter and Space still do nothing. The [HTML and events article](/dump/blog/html-dom-and-events/) shows how these native behaviors work.
+A clickable `<div>` gets none of that. Adding `role="button"` makes the accessibility tree call it a button. But the `<div>` still can't be reached with Tab. Enter and Space still do nothing. The [HTML and events article](/dump/blog/html-dom-and-events/) shows how these native behaviors work.
 
 ### Start with visible labels
 
@@ -103,25 +119,37 @@ A placeholder can't replace the label. It disappears as soon as someone starts t
 
 ### Name repeated actions after their task
 
-Every row has an Edit button. If each one is only called "Edit", a screen reader user moving through the buttons hears "Edit, button" over and over, with no idea which task each one edits. So the page's Angular template gives each button a name that includes the task:
+Every row has an Edit button. If each one is only called "Edit", a screen reader user moving through the buttons hears "Edit, button" over and over. Nothing tells them which task each one edits. So the page's Angular template gives each button a name that includes the task:
 
 ```html
 <button type="button" [attr.aria-label]="'Edit ' + task.title">Edit</button>
 ```
 
-The button still shows "Edit", but its accessible name is "Edit Read the DOM article". The name starts with the visible word on purpose: someone using voice control says what they see, "click Edit", and that only works if the visible text is part of the name.
+The button still shows "Edit". But its accessible name is "Edit Read the DOM article". The name starts with the visible word on purpose. Someone using voice control says what they see, "click Edit". That only works if the visible text is part of the name.
 
 If you add an icon next to the text, mark a purely decorative SVG with `aria-hidden="true"`, so it doesn't add anything to the name. If the icon is the only thing inside the button, the button needs an `aria-label`.
 
 ### Structure is information too
 
-Headings, lists, and landmarks such as `<main>` describe how the page is organized. Screen reader users jump between headings and landmarks the way sighted people scan the page, so use real `<h1>`, `<h2>`, `<ul>`, and `<main>` elements instead of styled `<div>` elements.
+Three kinds of element describe how the page is organized:
 
-Use ARIA only for things HTML can't already say. A `<span role="checkbox" aria-checked="true">` is reported as a checked checkbox, but that's all ARIA does. The span can't be reached with Tab, pressing Space doesn't toggle it, and `aria-checked` stays `"true"` unless your code changes it. A real `<input type="checkbox">` handles the keyboard and reports its own checked state for you. Updating the task record is still your code's job, which is what the `(change)` handler does later in this article.
+- headings, such as `<h1>` and `<h2>`
+- lists, such as `<ul>`
+- landmarks, such as `<main>`
+
+Screen reader users jump between headings and landmarks the way sighted people scan the page. So use these real elements instead of styled `<div>` elements.
+
+Use ARIA only for things HTML can't already say. A `<span role="checkbox" aria-checked="true">` is reported as a checked checkbox. But that's all ARIA does. ARIA adds no behavior, which leaves three gaps:
+
+- The span can't be reached with Tab.
+- Pressing Space doesn't toggle it.
+- `aria-checked` stays `"true"` unless your code changes it.
+
+A real `<input type="checkbox">` handles the keyboard and reports its own checked state for you. Updating the task record is still your code's job, which is what the `(change)` handler does later in this article.
 
 ## Using the page with only a keyboard
 
-Keyboard **focus** marks the one element that receives key presses. It's separate from completing a task or selecting it: a checkbox can have focus whether it's checked or not. In JavaScript, `document.activeElement` is the element that currently has focus.
+Keyboard **focus** marks the one element that receives key presses. Focus is separate from completing a task or selecting it. A checkbox can have focus whether it's checked or not. In JavaScript, `document.activeElement` is the element that currently has focus.
 
 Native controls already work with the keyboard:
 
@@ -132,15 +160,15 @@ Native controls already work with the keyboard:
 | Text field | Type; inside a form, Enter can submit it                                |
 | Select     | Change the choice with the arrow keys; the exact popup varies by platform |
 
-Tab moves forward through the page's controls in order, and Shift+Tab moves back. Native controls are in that order without any extra attribute.
+Tab moves forward through the page's controls in order. Shift+Tab moves back. Native controls are in that order without any extra attribute.
 
 The `tabindex` attribute changes it:
 
 - `tabindex="0"` adds an element that isn't normally focusable to the Tab order, in its place in the document.
 - `tabindex="-1"` keeps an element out of the Tab order but lets code call `focus()` on it, which is useful for a heading you want to move focus to.
-- A positive value pulls the element ahead of everything else in the Tab order. Avoid it: it makes the order jump around, and fixing the HTML order is almost always the real fix.
+- A positive value pulls the element ahead of everything else in the Tab order. Avoid it, because it makes the order jump around. Fixing the HTML order is almost always the real fix.
 
-Making a `<div>` focusable with `tabindex="0"` still doesn't make it a button: Enter and Space do nothing until you write that code too. Custom widgets such as menus and grids have established keyboard patterns, which the [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/) describes. Follow those instead of inventing your own keys.
+Making a `<div>` focusable with `tabindex="0"` still doesn't make it a button. Enter and Space do nothing until you write that code too. Custom widgets such as menus and grids have established keyboard patterns, which the [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/) describes. Follow those instead of inventing your own keys.
 
 A few more rules keep keyboard use predictable:
 
@@ -152,7 +180,7 @@ Browser and operating system settings can change which controls Tab visits, so t
 
 ## Where focus goes after each action
 
-When an action removes or covers the element that has focus, the browser doesn't decide where the person should continue. If your code doesn't decide either, focus can end up on the `<body>`, and a keyboard user has to Tab from the top of the page again. So decide a destination for every action:
+When an action removes or covers the element that has focus, the browser doesn't decide where the person should continue. If your code doesn't decide either, focus can end up on the `<body>`. A keyboard user then has to Tab from the top of the page again. So decide a destination for every action:
 
 ```text
 Edit button → title field inside the modal editor
@@ -161,9 +189,9 @@ Delete edited task → filter control, because that Edit button is removed
 Complete a task hidden by the current filter → filter control
 ```
 
-The filter is a good destination here because it never goes away, and it lets someone show more tasks. Another interface might reasonably choose the next row, or an Add button.
+The filter is a good destination here because it never goes away. It also lets someone show more tasks. Another interface might reasonably choose the next row, or an Add button.
 
-Clicking Edit opens the title editor in a modal dialog, which the [dialog section](#edit-a-task-in-a-modal-dialog) builds. The browser already handles the first two lines of the table for a modal dialog: it moves focus into the dialog when it opens, and back to the element that had focus before it opened when it closes. The page component, `TaskPage`, handles the rest. Here are its three methods that move focus; the [complete page](#put-the-page-together) comes later.
+Clicking Edit opens the title editor in a modal dialog, which the [dialog section](#edit-a-task-in-a-modal-dialog) builds. The browser already handles the first two lines of the table for a modal dialog. When the dialog opens, the browser moves focus into it. When the dialog closes, the browser moves focus back to the element that had focus before it opened. The page component, `TaskPage`, handles the rest. Here are its three methods that move focus. The [complete page](#put-the-page-together) comes later.
 
 First, starting an edit:
 
@@ -174,7 +202,7 @@ startEditing(id: number, opener: HTMLButtonElement) {
 }
 ```
 
-The page focuses the Edit button before it creates the editor, because the button that has focus when the dialog opens is where the browser sends focus back. Clicking a button usually focuses it, but not in every browser: Safari, for example, doesn't focus a button when you click it. Without this line, a Safari user who clicked Edit would end up somewhere else after Cancel. The rows are tracked by `task.id`, so after a title changes, Angular keeps the same row and the same button, and focus has somewhere to return to.
+The page focuses the Edit button before it creates the editor, because the button that has focus when the dialog opens is where the browser sends focus back. Clicking a button usually focuses it, but not in every browser. Safari, for example, doesn't focus a button when you click it. Without this line, a Safari user who clicked Edit would end up somewhere else after Cancel. On Save, the editor's `close()` call returns focus to the Edit button before the page updates the title. The rows are tracked by `task.id`, so Angular keeps the same row and the same button when the title changes. That's why the returned focus has somewhere to stay.
 
 Next, completing a task:
 
@@ -213,13 +241,13 @@ removeTask(task: Task, filterSelect: HTMLSelectElement) {
 }
 ```
 
-Deleting always removes the row, so focus always moves to the filter. It moves before Angular updates the page and removes the row, so focus never lands on an element that's about to disappear. The same method runs for the Delete button in the row and for the Delete button in the editor.
+Deleting always removes the row, so focus always moves to the filter. Focus moves before Angular updates the page and removes the row, so it never lands on an element that's about to disappear. The same method runs for the Delete button in the row and for the Delete button in the editor.
 
-Everything else leaves focus alone. Changing the filter keeps focus on the select, and updating the count or a status message never moves it.
+Everything else leaves focus alone. Changing the filter keeps focus on the select. Updating the count or a status message never moves it.
 
 ## Help text, errors, and status messages
 
-Completion has to be perceivable without seeing the strike-through. The checkbox's checked state tells the accessibility tree, and the page also shows the word "Completed" or "Active" as text in each row, so it doesn't rely on color or line style alone.
+Completion has to be perceivable without seeing the strike-through. The checkbox's checked state tells the accessibility tree. The page also shows the word "Completed" or "Active" as text in each row, so it doesn't rely on color or line style alone.
 
 ### Connect help and errors to the field
 
@@ -244,31 +272,37 @@ A field's name says what it is. Sometimes it also needs instructions, or an erro
 What to notice:
 
 - The name, "Task title (required)", comes from the label. The description combines the hint and the error message, in the order the IDs are listed.
-- `aria-invalid="true"` tells the screen reader the value failed validation. It doesn't say what went wrong; the error message does that.
+- `aria-invalid="true"` tells the screen reader the value failed validation. The attribute doesn't say what went wrong. The error message does that.
 - Placing the error next to the field isn't enough. Unless the field's `aria-describedby` lists the error's ID, a screen reader doesn't connect the two.
 - Keep the hint's ID when you add the error's ID. If an implementation only creates the error paragraph when there's an error, it also has to add and remove that ID.
 
 A description is read when someone moves to the field. It isn't necessarily read when it changes while they're already there. That's what `aria-live="polite"` on the error paragraph is for: it asks the screen reader to read the new text when it appears.
 
-In the examples, a failed submission shows the error, sets `aria-invalid`, and puts focus on the field. Typing clears both again. Don't mark an untouched field invalid before anyone has tried to submit it.
+In the examples, a failed submission:
 
-The forms use `novalidate`, which turns off the browser's automatic validation bubbles, so the examples can show their own error text under the field. `required` stays, so the field still reports itself as required, and the submit code also rejects titles made only of spaces. The [forms article](/dump/blog/forms-and-validation/) covers validation properly.
+- shows the error
+- sets `aria-invalid`
+- puts focus on the field
+
+Typing clears the error and `aria-invalid` again. Don't mark an untouched field invalid before anyone has tried to submit it.
+
+The forms use `novalidate`, which turns off the browser's automatic validation bubbles, so the examples can show their own error text under the field. `required` stays, so the field still reports itself as required. The submit code also rejects titles made only of spaces. The [forms article](/dump/blog/forms-and-validation/) covers validation properly.
 
 ### Status messages without moving focus
 
 After a successful save, "Task title saved." appears in a **live region**: an element whose text changes a screen reader reads out, without the person moving there.
 
-The page uses `role="status"` for its live region. That role is **polite**: the screen reader waits until it finishes what it's currently reading. When the status text changes from "Completion updated. Remaining tasks: 2." to "Completion updated. Remaining tasks: 1.", only the number changed. `aria-atomic="true"` tells the screen reader to read the whole message again rather than just "1". `role="status"` already implies that, and the page sets it explicitly anyway.
+The page uses `role="status"` for its live region. That role is **polite**: the screen reader waits until it finishes what it's currently reading. When the status text changes from "Completion updated. Remaining tasks: 2." to "Completion updated. Remaining tasks: 1.", only the number changed. `aria-atomic="true"` tells the screen reader to read the whole message again rather than just "1". `role="status"` already implies that. The page sets `aria-atomic` explicitly anyway.
 
-For a message that needs attention right away, there's `role="alert"`, which interrupts. Save it for urgent problems, not counts or successes. The title errors use polite announcements too: they follow the person's own submission, so there's nothing to interrupt.
+For a message that needs attention right away, there's `role="alert"`, which interrupts. Save it for urgent problems, not counts or successes. The title errors use polite announcements too. They follow the person's own submission, so there's nothing to interrupt.
 
-The page has one status region, and its messages include the remaining count when it changed. Making the whole task list a live region would read out every changed row; a second live region on the count would announce the same change twice.
+The page has one status region. Its messages include the remaining count when the count changed. Making the whole task list a live region would read out every changed row. A second live region on the count would announce the same change twice.
 
-Screen readers and browsers differ in when and how they read live regions, and repeating identical text may not be announced again. Keep the region in the page from the start and only change its text, then listen to what's actually announced before adding anything more complicated.
+Screen readers and browsers differ in when and how they read live regions. Repeating identical text may not be announced again. Keep the region in the page from the start and only change its text. Then listen to what's actually announced before adding anything more complicated.
 
 ## Edit a task in a modal dialog
 
-In the composition article, the editor was part of the page, and you could keep changing the filter while it was open. That's a **non-modal** editor. This one is **modal**: while it's open, the rest of the page can't be used until it closes. That shows off focus entering and leaving the editor, but it isn't automatically better; an inline editor is a fine choice too.
+In the composition article, the editor was part of the page. You could keep changing the filter while it was open. That's a **non-modal** editor. This one is **modal**: while it's open, the rest of the page can't be used until it closes. The modal editor shows off focus entering and leaving the editor. But it isn't automatically better. An inline editor is a fine choice too.
 
 ### What showModal() gives you
 
@@ -276,15 +310,20 @@ Calling `showModal()` on a `<dialog>` element that's in the page does three thin
 
 - It draws the dialog above everything else, in a browser-managed layer called the **top layer**.
 - It makes the rest of the document **inert**: nothing behind the dialog can be clicked, focused, or found in the accessibility tree. Tab and Shift+Tab stay inside the dialog and the browser's own controls.
-- It moves focus into the dialog. If an element inside has the `autofocus` attribute, that element gets focus. A short title editor should start in its title field; a long dialog might start at its heading, so the introduction isn't skipped.
+- It moves focus into the dialog. If an element inside has the `autofocus` attribute, that element gets focus. A short title editor should start in its title field. A long dialog might start at its heading, so the introduction isn't skipped.
 
 When the dialog closes, the browser puts focus back on the element that had it when `showModal()` ran.
 
 Pressing Escape also closes a modal dialog. Before closing it, the browser fires a `cancel` event on the dialog. Calling `event.preventDefault()` inside the handler for that event tells the browser to skip its own close. The editor uses that to send Escape through the same code as its Cancel button, which closes the dialog and also tells the page that editing ended.
 
-`show()` and the `open` attribute also display a dialog, but non-modally: the page behind stays usable and nothing becomes inert. Only `showModal()` does all of the above. And the `aria-modal="true"` attribute only tells the accessibility tree that a dialog is modal; it doesn't make anything inert or move focus. `showModal()` already reports the dialog as modal, so the editor doesn't need `role="dialog"` or `aria-modal`.
+`show()` and the `open` attribute also display a dialog, but non-modally. The page behind stays usable and nothing becomes inert. Only `showModal()` does all of the above. And the `aria-modal="true"` attribute only tells the accessibility tree that a dialog is modal. The attribute doesn't make anything inert or move focus. `showModal()` already reports the dialog as modal, so the editor doesn't need `role="dialog"` or `aria-modal`.
 
-`showModal()` handles the inert background and returning focus. You still have to give the dialog a name, choose which control gets focus first, give it a visible Cancel button, and try it with a screen reader.
+`showModal()` handles the inert background and returning focus. You still have to:
+
+- give the dialog a name
+- choose which control gets focus first
+- give the dialog a visible Cancel button
+- try it with a screen reader
 
 ### The editor component
 
@@ -298,7 +337,7 @@ export interface Task {
 }
 ```
 
-The editor goes in `task-editor.ts`. It keeps the unfinished title and the native dialog. The page keeps the accepted tasks and decides whether an editor exists. Here it is in three pieces, with the styling classes left out; the complete file comes after them.
+The editor goes in `task-editor.ts`. It keeps the unfinished title and the native dialog. The page keeps the accepted tasks and decides whether an editor exists. Here's the editor in three pieces, with the styling classes left out. The complete file comes after them.
 
 First, the dialog and its title field, from the editor's template:
 
@@ -328,7 +367,7 @@ First, the dialog and its title field, from the editor's template:
 
 What to notice:
 
-- **Names and descriptions.** The heading names the dialog through `aria-labelledby`. The field gets its own name from its label, and the hint and error paragraphs as its description, as in the previous section.
+- **Names and descriptions.** The heading names the dialog through `aria-labelledby`. The field gets its own name from its label. The field gets the hint and error paragraphs as its description, as in the previous section.
 - **Initial focus.** `autofocus` makes the title field the control that gets focus when the dialog opens.
 - **Escape.** `(cancel)` runs `cancelFromBrowser` when the browser fires the `cancel` event.
 
@@ -371,7 +410,7 @@ constructor() {
 
 What to notice:
 
-- **Opening.** `viewChild.required(...)` finds the `<dialog>` in the editor's template. `afterNextRender` runs its callback once Angular has put the template in the page, so `showModal()` runs on an element that exists. It doesn't run during server-side rendering, which is fine for a dialog that only opens after a click.
+- **Opening.** `viewChild.required(...)` finds the `<dialog>` in the editor's template. `afterNextRender` runs its callback once Angular has put the template in the page, so `showModal()` runs on an element that exists. `afterNextRender` doesn't run during server-side rendering, which is fine for a dialog that only opens after a click.
 - **The draft.** `linkedSignal` creates a signal you can write to, like `signal`, that also recalculates when its `source` changes. Typing writes to `draftTitle`. When the page passes in a new `task` object, Angular calls `computation` with the new task and `previous`, the last task and draft. If the ID is the same, the page only replaced the object (for example, because `done` changed), so the draft keeps what was typed. A different task starts a fresh draft from its title.
 
 Last, the methods that close the dialog:
@@ -404,10 +443,10 @@ cancelFromBrowser(event: Event) {
 
 What to notice:
 
-- **Errors.** A title made only of spaces sets `error`, which fills the error paragraph and sets `aria-invalid`, and focus goes back to the field.
-- **Closing before telling the page.** Save, Cancel, and Delete each call `close()` first and only then emit an output. While the dialog is still in the page, closing it lets the browser end the modal state and return focus to the Edit button. Then the page removes the editor. If the page removed the dialog while it was still open, that close step wouldn't run, and focus wouldn't go back to the Edit button.
-- **Escape.** `cancelFromBrowser` stops the browser's own close and calls `dismiss()` instead, so Escape closes the dialog and the page hears `cancelled`. Escape still always closes the editor, and it never saves the draft.
-- **Delete.** Deleting closes the dialog first too, but its focus destination is the filter, because `removeTask` removes the row with the Edit button in it.
+- **Errors.** A title made only of spaces sets `error`, which fills the error paragraph and sets `aria-invalid`. Focus goes back to the field.
+- **Closing before telling the page.** Save, Cancel, and Delete each call `close()` first and only then emit an output. While the dialog is still in the page, closing it lets the browser end the modal state and return focus to the Edit button. Then the page removes the editor. If the page removed the dialog while it was still open, that close step wouldn't run. So focus wouldn't go back to the Edit button.
+- **Escape.** `cancelFromBrowser` stops the browser's own close and calls `dismiss()` instead, so Escape closes the dialog and the page hears `cancelled`. Escape still always closes the editor. Escape never saves the draft.
+- **Delete.** Deleting closes the dialog first too. But its focus destination is the filter, because `removeTask` removes the row with the Edit button in it.
 
 <details>
 <summary>The complete <code>task-editor.ts</code></summary>
@@ -533,7 +572,13 @@ export class TaskEditor {
 
 </details>
 
-If you've seen older modal code, you may remember a keydown listener for Escape, a loop that sets `aria-hidden` on everything behind the modal, and code that catches Tab on the last button and jumps back to the first. `showModal()` does all three, so none of it appears here.
+If you've seen older modal code, you may remember three pieces of it:
+
+- a keydown listener for Escape
+- a loop that sets `aria-hidden` on everything behind the modal
+- code that catches Tab on the last button and jumps back to the first
+
+`showModal()` does all three, so none of that code appears here.
 
 ## Contrast, target size, and zoom
 
@@ -541,22 +586,45 @@ Accessibility covers more than screen readers. A keyboard user needs to see wher
 
 The example keeps the styling article's dark and light colors and checks these:
 
-- Text, the borders that show where a control is, and focus outlines need enough contrast in **both** themes. A color named `muted` still has to pass a contrast check.
+- These need enough contrast in **both** themes, even when their color is named `muted`:
+  - text
+  - the borders that show where a control is
+  - focus outlines
 - The checkbox and the "Completed" text show completion without relying on color or strike-through alone.
 - `focus-visible:outline-*` classes draw a visible outline around whatever has keyboard focus.
 - Wrapping, `min-w-0`, and `break-words` let long task titles wrap on narrow screens instead of pushing the layout sideways.
 - `min-h-11` makes buttons at least 2.75rem tall. Each checkbox sits inside its label, so the whole label is clickable, not just the small box.
 - The dialog has a maximum width and scrolls vertically when its content doesn't fit, so Save and Cancel stay reachable with large text.
 
-The Web Content Accessibility Guidelines (WCAG) 2.2 set a minimum target size of 24 × 24 CSS pixels, with some exceptions, and a stricter enhanced level of 44 × 44 CSS pixels. Those are two different criteria, and the minimum is a floor rather than a design goal, so aim for targets that are comfortable to use.
+The Web Content Accessibility Guidelines (WCAG) 2.2 set a minimum target size of 24 × 24 CSS pixels, with some exceptions. They also set a stricter enhanced level of 44 × 44 CSS pixels. Those are two different criteria. The minimum is a floor rather than a design goal, so aim for targets that are comfortable to use.
 
 CSS pixels are layout units. Their physical size depends on the screen, so test on real devices if they're part of what you support.
 
-Test with browser zoom and larger text settings, not only a narrower window. Look for clipped labels, buttons you can't reach, and sideways scrolling. The [CSS layout article](/dump/blog/css-layout-fundamentals/) explains the sizing behind those failures.
+Test with browser zoom and larger text settings, not only a narrower window. Look for:
+
+- clipped labels
+- buttons you can't reach
+- sideways scrolling
+
+The [CSS layout article](/dump/blog/css-layout-fundamentals/) explains the sizing behind those failures.
 
 ## Put the page together
 
-The page component, `TaskPage`, holds the accepted tasks, the filter, which task is being edited, and the status message. It renders the add form, the filter, the list, and the editor when one is open. It includes the three focus methods from earlier. Save it in `task-page.ts`, next to `task.ts` and `task-editor.ts`.
+The page component, `TaskPage`, holds:
+
+- the accepted tasks
+- the filter
+- which task is being edited
+- the status message
+
+`TaskPage` renders:
+
+- the add form
+- the filter
+- the list
+- the editor, when one is open
+
+`TaskPage` also includes the three focus methods from earlier. Save the component in `task-page.ts`, next to `task.ts` and `task-editor.ts`.
 
 <details>
 <summary>The complete <code>task-page.ts</code></summary>
@@ -794,7 +862,7 @@ export class TaskPage {
 What to notice in the parts you haven't seen yet:
 
 - The editor only exists while `editingTask()` returns a task. Setting `editingId` to `undefined` removes it, after the editor has already closed its dialog.
-- The list keeps `role="list"` because Tailwind removes list bullets, and Safari deliberately stops reporting an unstyled `<ul>` as a list in some cases. An explicit role keeps it a list.
+- The list keeps `role="list"` because Tailwind removes list bullets. Safari deliberately stops reporting a `<ul>` without bullets as a list in some cases. An explicit role keeps it a list.
 - `addTask` and `setFilter` write to the same `status` signal as the focus methods, so every action produces one message in the one status region.
 
 Start the page from `main.ts`:
@@ -806,26 +874,76 @@ import { TaskPage } from "./task-page";
 bootstrapApplication(TaskPage);
 ```
 
-The host `index.html` needs a `<task-page></task-page>` element, plus the styling article's CSS entry, dark-default document attributes, and body classes. Inside an Angular template you can write `<task-editor />`, but in the HTML file the browser reads directly, a custom element needs its closing tag. Tasks live in memory, so reloading the page resets them.
+The host `index.html` needs a `<task-page></task-page>` element. The file also needs three things from the styling article:
+
+- the CSS entry
+- the dark-default document attributes
+- the body classes
+
+Inside an Angular template you can write `<task-editor />`. But in the HTML file the browser reads directly, a custom element needs its closing tag. Tasks live in memory, so reloading the page resets them.
 
 ## Walk the whole task with a keyboard
 
 Put the mouse away and go through every action:
 
-1. Tab to the title field. Submit an empty title, then one made of spaces. Check that the error appears, the field reports itself as invalid, the error is read as part of its description, and focus stays on the field.
-2. Type a title and press Enter. Check that the task appears, the status message says so, and focus stays in the title field.
-3. Tab to a checkbox and press Space. Check that it's checked, the row says "Completed", and the remaining count went down.
-4. Tab to a task's Edit button and press Enter. Check that the dialog is announced by name and focus is in its title field. Tab and Shift+Tab through it; nothing behind the dialog should get focus.
-5. Change the title and press Escape. Check that the title didn't change, the dialog is gone, and focus is back on the Edit button. Open it again: the draft should start from the saved title.
+1. Tab to the title field. Submit an empty title, then one made of spaces. Check that:
+   - the error appears
+   - the field reports itself as invalid
+   - the error is read as part of its description
+   - focus stays on the field
+2. Type a title and press Enter. Check that:
+   - the task appears
+   - the status message says so
+   - focus stays in the title field
+3. Tab to a checkbox and press Space. Check that:
+   - the checkbox is checked
+   - the row says "Completed"
+   - the remaining count went down
+4. Tab to a task's Edit button and press Enter. Check that:
+   - the dialog is announced by name
+   - focus is in its title field
+   - nothing behind the dialog gets focus when you Tab and Shift+Tab through it
+5. Change the title and press Escape. Check that:
+   - the title didn't change
+   - the dialog is gone
+   - focus is back on the Edit button
+   - the draft starts from the saved title when you open the editor again
 6. Change the title and save it. Check that the title changed and focus is back on the same row's Edit button.
 7. Open the editor and delete its task. Check that focus is on the filter, not lost, and that the rest of the page works again.
-8. Select the Active filter and complete a task. Check that its row disappears, the status message reports it, and focus moves to the filter. Then do the opposite under Completed: uncheck a completed task.
+8. Select the Active filter and complete a task. Check that:
+   - its row disappears
+   - the status message reports it
+   - focus moves to the filter
+9. Do the opposite under Completed: uncheck a completed task.
 
 ### Inspect more than the screenshot
 
-Open your browser's accessibility inspector (in Chromium and Firefox, it's part of the developer tools) and check what the browser actually computed: each control's role, name, state, and description. Check that every ID in `aria-labelledby` and `aria-describedby` exists, that the open dialog is named and modal, and that the controls behind it are missing from the accessibility tree while it's open.
+Open your browser's accessibility inspector (in Chromium and Firefox, it's part of the developer tools). Check what the browser actually computed for each control:
 
-Automated checkers can find unnamed controls, references to missing IDs, and some contrast problems. They can't tell whether a message is helpful, whether focus lands somewhere sensible, or whether the whole task makes sense. A clean report is a good sign, not proof.
+- its role
+- its name
+- its state
+- its description
+
+Also check that:
+
+- every ID in `aria-labelledby` and `aria-describedby` exists
+- the open dialog is named and modal
+- the controls behind the dialog are missing from the accessibility tree while it's open
+
+Automated checkers can find:
+
+- unnamed controls
+- references to missing IDs
+- some contrast problems
+
+Automated checkers can't tell:
+
+- whether a message is helpful
+- whether focus lands somewhere sensible
+- whether the whole task makes sense
+
+A clean report is a good sign, not proof.
 
 A keyboard walkthrough and the accessibility inspector don't show what a screen reader actually says, so repeat the walkthrough with a screen reader and the browser your users have.
 
