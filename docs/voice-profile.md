@@ -30,9 +30,9 @@ instead of
 
 ### Use a list for three or more parallel items
 
-**Status:** supported, 6 of 6. Promoted to `AGENTS.md` on 2026-11-24, with the prerequisites rule reworded to match.
+**Status:** supported, 10 of 10. Promoted to `AGENTS.md` on 2026-11-24, with the prerequisites rule reworded to match.
 
-Three or more items or steps go in a list, even when each item is only a few words. This includes the prerequisites, the setup note's versions, a sequence of steps, and an enumeration inside a numbered step, which becomes a nested list.
+Three or more items or steps go in a list, even when each item is only a few words. This includes the prerequisites, the setup note's versions, a sequence of steps, and an enumeration inside a numbered step, which becomes a nested list. Round 5 held it for an article opening made of several short lists, a three-noun subject before a definition, the list of what an article builds, and a reader scenario as numbered steps.
 
 ### Name a thing first, then gloss it briefly
 
@@ -54,7 +54,7 @@ instead of
 
 ## Judgments
 
-All from "Two tasks, one key, every test green: testing an ASP.NET Core API from the outside", collected on 2026-11-24 through the question tool. Round 4 compared alternatives for passages the pilot revision was unsure about. Its stakes pair compared two statements, not a statement against the published question.
+All from "Two tasks, one key, every test green: testing an ASP.NET Core API from the outside", collected on 2026-11-24 through the question tool. Round 4 compared alternatives for passages the pilot revision was unsure about. Its stakes pair compared two statements, not a statement against the published question. Round 5, after the rollout, compared rewrites the implementers had marked uncertain in the component composition article against its published text.
 
 | Round | Passage | Guess tested | Picked |
 | --- | --- | --- | --- |
@@ -74,3 +74,7 @@ All from "Two tasks, one key, every test green: testing an ASP.NET Core API from
 | 4 | Ryuk setup | List | Three numbered steps |
 | 4 | Enumeration inside factory step 4 | List | Nested list |
 | 4 | End of "Sending the request instead" | Stakes over signpost | Stakes |
+| 5 | Composition opening, several lists in a row | List | Lists |
+| 5 | Three-noun subject before a definition | List | List |
+| 5 | What the article builds | List | List |
+| 5 | Reader scenario | List | Numbered steps |
