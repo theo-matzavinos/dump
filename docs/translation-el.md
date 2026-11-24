@@ -64,7 +64,7 @@ This glossary comes from the `angular-change-detection` pilot. It's a draft unti
 | handler | handler | masculine | «ο handler», check |
 | listener | listener | masculine | «ο event listener», check |
 | timer | timer | masculine | «ο timer», check |
-| zone (Zone.js) | zone | feminine | «η zone», «η Angular zone», check |
+| zone (Zone.js) | zone | neuter | «το zone», «το Angular zone» |
 | browser | browser | masculine | |
 | server | server | masculine | |
 | request | request | neuter | |
@@ -76,10 +76,10 @@ This glossary comes from the `angular-change-detection` pilot. It's a draft unti
 | pass (change detection) | πέρασμα | neuter | «(pass)» on first use |
 | check | έλεγχος | masculine | |
 | task | εργασία | feminine | in prose; the `Task` type stays English |
-| count (remaining) | μετρητής | masculine | |
+| count (remaining) | count | neuter | «το count πέφτει στο 2» |
 | stale value | παλιά τιμή | feminine | «μένει με παλιά τιμή» |
 | notify, notification | ειδοποιώ, ειδοποίηση | feminine | |
 | subscribe, unsubscribe | κάνει subscribe, κάνει unsubscribe | — | |
 | element (DOM) | element | neuter | |
-| node (DOM) | κόμβος | masculine | |
-| debugging | αποσφαλμάτωση | feminine | check |
+| node (DOM) | node | neuter | «τα nodes του DOM» |
+| debugging | debugging | neuter | «το debugging» |
