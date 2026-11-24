@@ -30,9 +30,9 @@ instead of
 
 ### Use a list for three or more parallel items
 
-**Status:** supported, 3 of 3. Promoted to `AGENTS.md` on 2026-11-24, with the prerequisites rule reworded to match.
+**Status:** supported, 6 of 6. Promoted to `AGENTS.md` on 2026-11-24, with the prerequisites rule reworded to match.
 
-Three or more items or steps go in a list, even when each item is only a few words. This includes the prerequisites.
+Three or more items or steps go in a list, even when each item is only a few words. This includes the prerequisites, the setup note's versions, a sequence of steps, and an enumeration inside a numbered step, which becomes a nested list.
 
 ### Name a thing first, then gloss it briefly
 
@@ -40,9 +40,21 @@ Three or more items or steps go in a list, even when each item is only a few wor
 
 Put the name first and a short description after it, as in "`TestServer`, an in-memory server with no port" or "Ryuk, a second container". The one judgment against it compared a longer sentence with a shorter one, so sentence length may have decided it. This works at the level of a phrase. `AGENTS.md`'s rule to explain the mechanism before the terminology is about the order of a whole explanation, so the two don't conflict.
 
+### End a section on what's at stake, not on a signpost
+
+**Status:** leaning, 1 of 1.
+
+When a section hands over to the next one, say why the next topic matters instead of announcing it.
+
+> What `app.CreateClient()` starts, and what it replaces, sets the limits of what these tests can prove.
+
+instead of
+
+> The next section looks at what `app.CreateClient()` starts.
+
 ## Judgments
 
-All from "Two tasks, one key, every test green: testing an ASP.NET Core API from the outside", collected on 2026-11-24 through the question tool.
+All from "Two tasks, one key, every test green: testing an ASP.NET Core API from the outside", collected on 2026-11-24 through the question tool. Round 4 compared alternatives for passages the pilot revision was unsure about. Its stakes pair compared two statements, not a statement against the published question.
 
 | Round | Passage | Guess tested | Picked |
 | --- | --- | --- | --- |
@@ -58,3 +70,7 @@ All from "Two tasks, one key, every test green: testing an ASP.NET Core API from
 | 3 | `MigrateAsync` check | Split | Split |
 | 3 | Start of "Back to the key" | Statement | Neither. A follow-up picked a short recap split into separate sentences |
 | 3 | Behaviors only a request reaches | List | List, with one-word items |
+| 4 | Setup note's versions | List | List |
+| 4 | Ryuk setup | List | Three numbered steps |
+| 4 | Enumeration inside factory step 4 | List | Nested list |
+| 4 | End of "Sending the request instead" | Stakes over signpost | Stakes |
