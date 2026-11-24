@@ -16,8 +16,9 @@
 - Write words out instead of slash compounds such as "correct/drop".
 - Keep authoring and verification notes out of article prose. Give one setup and versions note per article, and state scope limits once.
 - Keep one idea per sentence. When a comma chains a second idea onto the first, end the sentence and start a new one.
-- End an opening or a section by stating the cause or what comes next, not with a rhetorical question. A short recap of the problem is fine as its own sentence.
-- Put three or more parallel items or steps in a list, even when each is a few words.
+- End an opening or a section by stating the cause, what comes next, or what's at stake, not with a rhetorical question. A question the next sentence answers stays. A closing that restates the opening's question becomes a short recap split into sentences.
+- Put three or more parallel items or steps in a list, even when each is a few words. Examples introduced by "such as" stay inline; they illustrate a claim rather than list items to check.
+- When splitting a sentence or making a list, keep each condition, qualifier and cause with what it qualifies, and number only steps whose order the original fixes. A numbered procedure includes every step a reader must do, such as waiting for a result or saving a file.
 - The rules above that come from tested judgments, and guesses not yet promoted, are recorded with their evidence in `docs/voice-profile.md`.
 
 # Article structure
