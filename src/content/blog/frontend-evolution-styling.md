@@ -2,7 +2,7 @@
 title: "Components + Tailwind: benefits and tradeoffs"
 description: "When you need to change how a task row looks, where do you go and what else changes? Compare plain CSS, Sass, UI libraries, and Angular component styles, then see what Angular components with Tailwind make easier and what they cost."
 pubDate: "2026-10-02T12:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - css
   - tailwind
@@ -11,15 +11,22 @@ audience:
   - frontend
 ---
 
-Say a designer asks for two changes to the task board from [part 1: behavior](/dump/blog/frontend-evolution-behavior/). Each task row needs more breathing room, and completed tasks should look finished while their titles stay readable. Then a third request arrives: the board should offer a light theme as well as the dark one.
+Say a designer asks for two changes to the task board from [part 1: behavior](/dump/blog/frontend-evolution-behavior/). Each task row needs more breathing room. Completed tasks should look finished while their titles stay readable. Then a third request arrives: the board should offer a light theme as well as the dark one.
 
-None of these touches the task data. They're presentation changes, and they all raise the same question:
+None of these touches the task data. They're presentation changes. They all raise the same question:
 
 > When you need to change how something looks, where do you go, and what else changes with it?
 
-This article answers that question for plain CSS, Sass, a UI library, and Angular component styles. Then it spends most of its time on one combination: Angular components styled with Tailwind utility classes. You'll see which changes that combination makes easier, and what you pay for it.
+This article answers that question for:
 
-You'll need the Angular task board from part 1 for the code examples. If flexbox or `rem` units are new to you, read the [CSS layout article](/dump/blog/css-layout-fundamentals/) first, because the examples rely on both. The code uses Angular 22.2.1 and Tailwind CSS 4.3.3.
+- plain CSS
+- Sass
+- a UI library
+- Angular component styles
+
+Then it spends most of its time on one combination: Angular components styled with Tailwind utility classes. You'll see which changes that combination makes easier, and what you pay for it.
+
+You'll need the Angular task board from part 1 for the code examples. Read the [CSS layout article](/dump/blog/css-layout-fundamentals/) first for flexbox and `rem` units if they're new to you, because the examples rely on both. The code uses Angular 22.2.1 and Tailwind CSS 4.3.3.
 
 ## Contents
 
@@ -84,9 +91,9 @@ And here's a stylesheet for it:
 }
 ```
 
-Notice the fourth rule. A space between two selectors means "inside", so `.task-row--completed .task-row__title` matches a title that sits inside a completed row. That's how the completed state reaches the title: the state class goes on the row, and the rule connects it to the title.
+Notice the fourth rule. A space between two selectors means "inside", so `.task-row--completed .task-row__title` matches a title that sits inside a completed row. That's how the completed state reaches the title. The state class goes on the row. The rule connects it to the title.
 
-Both the third and the fourth rule match a completed title. When two rules set the same property on the same element, the browser has to pick one, and the set of rules it uses to pick is called the **cascade**. One of those rules is specificity: a selector with two classes beats a selector with one, wherever each sits in the file. So if `.task-row__title` also set a `color`, the completed rule's gray would still win on completed titles.
+Both the third and the fourth rule match a completed title. When two rules set the same property on the same element, the browser has to pick one. The set of rules it uses to pick is called the **cascade**. One of those rules is specificity: a selector with two classes beats a selector with one, wherever each sits in the file. So if `.task-row__title` also set a `color`, the completed rule's gray would still win on completed titles.
 
 The completed title keeps its text and gets a line through it, so completion doesn't rely on color alone. The title can also wrap (`overflow-wrap: anywhere`) instead of pushing the row wider than the list.
 
@@ -100,7 +107,12 @@ The class names follow **BEM**, short for Block, Element, Modifier:
 
 So where do you go for the three changes?
 
-- **More breathing room:** open the stylesheet, find `.task-row`, and edit `gap` and `padding`. Every element with that class changes. To know what else changes, you search the HTML for `task-row` and hope nobody reused the class for something else.
+- **More breathing room:**
+  1. Open the stylesheet.
+  2. Find `.task-row`.
+  3. Edit `gap` and `padding`.
+
+  Every element with that class changes. To know what else changes, you search the HTML for `task-row` and hope nobody reused the class for something else.
 - **Completed look:** edit the fourth rule. The class that turns it on lives in the markup, so the condition and the presentation sit in different files.
 - **Light theme:** the colors are repeated hex values, so you either hunt for each one or replace them with shared CSS variables first.
 
@@ -108,7 +120,7 @@ BEM names make that search easier, because `task-row__title` tells you where the
 
 ## Sass generates the CSS for you
 
-A **preprocessor** is a program that runs before your site is served and turns another language into plain CSS. Browsers only read CSS, so the preprocessor's output is what they actually get. **Sass** is the most common one, and **SCSS** is its CSS-like syntax, usually saved in `.scss` files.
+A **preprocessor** is a program that runs before your site is served and turns another language into plain CSS. Browsers only read CSS, so the preprocessor's output is what they actually get. **Sass** is the most common one. **SCSS** is its CSS-like syntax, usually saved in `.scss` files.
 
 Say the row needs two spacing variants. Instead of writing two nearly identical rules, the Sass source can list the variants once and generate a rule for each:
 
@@ -125,7 +137,7 @@ $densities: (
 }
 ```
 
-`$densities` is a map that pairs each name with a value. `@each` repeats the block once per pair, and `#{$name}` inserts the name into the selector. The output is ordinary CSS:
+`$densities` is a map that pairs each name with a value. `@each` repeats the block once per pair. `#{$name}` inserts the name into the selector. The output is ordinary CSS:
 
 ```css
 .task-row--compact {
@@ -137,7 +149,7 @@ $densities: (
 }
 ```
 
-So Sass saves typing. It doesn't change how the browser applies styles, because by the time the browser sees anything, it's plain CSS with the same selectors and the same cascade. For the three changes, you go to the same place as before, and the same things change.
+So Sass saves typing. It doesn't change how the browser applies styles, because by the time the browser sees anything, it's plain CSS with the same selectors and the same cascade. For the three changes, you go to the same place as before. The same things change.
 
 Modern CSS has also caught up on two of Sass's classic reasons to exist: custom properties share values such as colors, and nesting groups related selectors. So reach for Sass when you need its extra features, such as loops and mixins, rather than by default.
 
@@ -156,24 +168,36 @@ With Bootstrap 5.3, a task row can use Bootstrap's own classes:
 </li>
 ```
 
-This assumes Bootstrap's stylesheet is loaded and the row sits in a list with `class="list-group"`. For dark mode, Bootstrap 5.3 reads `data-bs-theme="dark"` on the `<html>` element, and classes such as `bg-body-tertiary` switch to their dark colors.
+This assumes Bootstrap's stylesheet is loaded and the row sits in a list with `class="list-group"`. For dark mode, Bootstrap 5.3 reads `data-bs-theme="dark"` on the `<html>` element. Classes such as `bg-body-tertiary` switch to their dark colors.
 
-Angular Material goes further. It ships Angular components that implement controls and their interaction, styled to follow Google's Material Design. You customize it through its theming API, which sets colors, typography, and density (the spacing inside components) for every Material component at once. The [theming guide](https://material.angular.dev/guide/theming) shows the setup.
+Angular Material goes further. It ships Angular components that implement controls and their interaction, styled to follow Google's Material Design. You customize it through its theming API. The theming API sets these for every Material component at once:
+
+- colors
+- typography
+- density (the spacing inside components)
+
+The [theming guide](https://material.angular.dev/guide/theming) shows the setup.
 
 So where do you go?
 
-- **More breathing room** and **light theme:** you change a setting the library supports, such as a Bootstrap Sass variable or CSS variable, or a Material theme value. That's normal use, and it changes every control that reads the setting.
+- **More breathing room** and **light theme:** you change a setting the library supports, such as a Bootstrap Sass variable or CSS variable, or a Material theme value. That's normal use. It changes every control that reads the setting.
 - **Completed look:** easy if the library has a class for it, like Bootstrap's `text-decoration-line-through`.
 
 The trouble starts when your design doesn't match the library's. With Tailwind, covered below, you start from a blank page and build the look your designer drew. With a library you start from its look and adjust it. If your design is close, that's a head start. If it's far off, you spend your time overriding the library's styles. Angular Material's documentation calls its components' internal HTML structure and CSS classes private implementation details, so a selector that reaches into them can break when you update the library.
 
-Bootstrap also has **utility classes**: classes that each do one small styling job, such as `d-flex`, which sets `display: flex`, and `gap-3`, which sets the space between flex items. So styling an element by putting small classes on it isn't unique to Tailwind.
+Bootstrap also has **utility classes**: classes that each do one small styling job. For example, `d-flex` sets `display: flex`, and `gap-3` sets the space between flex items. So styling an element by putting small classes on it isn't unique to Tailwind.
 
 ## Angular components keep the row in one place
 
-All the approaches so far share styles. A shared CSS class gives every row the same declarations, but each list still has its own copy of the row's HTML, its checkbox label, and its event handling. Change one copy and the others drift.
+All the approaches so far share styles. A shared CSS class gives every row the same declarations. But each list still has its own copy of:
 
-An Angular **component** puts all of that in one place. The board renders a `<task-row>` for each task, and every one of them comes from the same implementation:
+- the row's HTML
+- the row's checkbox label
+- the row's event handling
+
+Change one copy and the others drift.
+
+An Angular **component** puts all of that in one place. The board renders a `<task-row>` for each task. Every one of them comes from the same implementation:
 
 ```text
 TaskBoard
@@ -186,9 +210,9 @@ TaskBoard
   updates its task list
 ```
 
-The row only displays the task it receives. The list of tasks still lives in the board, and the board decides what happens when a checkbox changes.
+The row only displays the task it receives. The list of tasks still lives in the board. The board decides what happens when a checkbox changes.
 
-This gives every change a predictable reach. Edit the row component, and all its instances change, which is the point. If one screen really needs a different row, give the component an explicit variant instead of overriding it from a distant stylesheet.
+This gives every change a predictable reach. Edit the row component, and all its instances change. That's the point. If one screen really needs a different row, give the component an explicit variant instead of overriding it from a distant stylesheet.
 
 Make components for things your product has names for, like a task row. A generic "box with padding and a border" component with a dozen options tends to become harder to change than the CSS it replaced.
 
@@ -233,11 +257,17 @@ And the rule becomes:
 }
 ```
 
-In CSS, `[x]` means "has an attribute named x". So this rule matches elements with the `title` class *and* the `_ngcontent-example` attribute, and only this component's template elements have that attribute. (`_nghost-example` marks the component's own `<task-title>` element; you can ignore it here.) Angular calls this **emulated view encapsulation**, and it's the default.
+In CSS, `[x]` means "has an attribute named x". So this rule matches elements with the `title` class *and* the `_ngcontent-example` attribute. Only this component's template elements have that attribute. (`_nghost-example` marks the component's own `<task-title>` element. You can ignore it here.) Angular calls this **emulated view encapsulation**. It's the default.
 
 The protection only works in one direction. The component's `.title` rule won't leak out to other components. But if someone writes `.title { color: red; }` in the global `styles.css`, it still hits this span, because the span still has `class="title"`.
 
-So with components, the answer to "where do you go?" becomes "the component file", and the change reaches every instance of that component. You get that **locality**, meaning the code you change sits next to the thing it affects, and that reuse from components, with or without Tailwind. What's left is everything inside the component: you still name classes, keep the CSS in step with the template, and repeat values such as `#52616c` across components unless you share them somehow. That's the part Tailwind changes.
+So with components, the answer to "where do you go?" becomes "the component file". The change reaches every instance of that component. Components give you that **locality** and that reuse, with or without Tailwind. Locality means the code you change sits next to the thing it affects. What's left is everything inside the component. You still:
+
+- name classes
+- keep the CSS in step with the template
+- repeat values such as `#52616c` across components unless you share them somehow
+
+That's the part Tailwind changes.
 
 ## Tailwind utility classes
 
@@ -272,9 +302,21 @@ A spacing step is `0.25rem` by default, so three steps are `0.75rem`. At the bro
 }
 ```
 
-`--spacing` is a CSS variable that holds the spacing step. It's still plain CSS: the browser lays out the flex items, resolves `rem`, and runs the cascade exactly as it did for the BEM stylesheet. Tailwind writes that CSS for you from the class names.
+`--spacing` is a CSS variable that holds the spacing step. It's still plain CSS. The browser does this exactly as it did for the BEM stylesheet:
 
-Notice what's missing from the example: colors. The row needs a surface color, a text color, and a border color that all switch with the theme. Those come from a palette you define once.
+- it lays out the flex items
+- it resolves `rem`
+- it runs the cascade
+
+Tailwind writes that CSS for you from the class names.
+
+Notice what's missing from the example: colors. The row needs three colors that all switch with the theme:
+
+- a surface color
+- a text color
+- a border color
+
+Those come from a palette you define once.
 
 ## Define the shared palette once
 
@@ -282,7 +324,7 @@ To set up Tailwind in an Angular project, follow the [Tailwind installation guid
 
 Before the palette itself, two CSS terms. A **custom property** is a CSS variable: a name starting with `--` that holds a value, read back with `var(...)`. Custom properties are inherited, so a value set on the root `<html>` element is available to every element inside it. A **design token** is a named design decision, such as `--color-surface: #181d21`. Code uses the name, so changing the value in one place changes it everywhere the name is used.
 
-Tailwind's `@theme` block turns tokens into utilities. A variable named `--color-surface` makes classes such as `bg-surface`, `text-surface`, and `border-surface` available, and each of them reads `var(--color-surface)`.
+Tailwind's `@theme` block turns tokens into utilities. A variable named `--color-surface` makes classes such as `bg-surface`, `text-surface`, and `border-surface` available. Each of them reads `var(--color-surface)`.
 
 Here's the complete `styles.css`:
 
@@ -317,7 +359,11 @@ Here's the complete `styles.css`:
 
 The `@theme` values are the dark palette, which is the default. The second rule replaces the same variables when the `<html>` element has `data-theme="light"`. `color-scheme` tells the browser which scheme its native controls, such as the checkbox and the select, should use.
 
-In `src/index.html`, put `data-theme="dark"` on `<html>` and `class="bg-page font-sans text-foreground"` on `<body>`. Keep the `<task-board></task-board>` element from part 1.
+In `src/index.html`:
+
+- put `data-theme="dark"` on `<html>`
+- put `class="bg-page font-sans text-foreground"` on `<body>`
+- keep the `<task-board></task-board>` element from part 1
 
 Now follow one color from a class to its value:
 
@@ -331,9 +377,16 @@ generated rule: background-color: var(--color-surface)
 #181d21 when dark, #fbf7f2 when light
 ```
 
-So switching `data-theme` on `<html>` to `light` changes every row's background, border, text, and focus outline, without touching a single class list. Deciding how the user picks a theme, and whether that choice is saved, is a separate job; this example simply defaults to dark.
+So switching `data-theme` on `<html>` to `light` changes these on every row, without touching a single class list:
 
-Tailwind also has a `dark:` prefix, as in `bg-white dark:bg-gray-900`, which writes both colors on every element. Named color roles like `surface` keep that pair in one place instead. Either works with Tailwind; this article uses the color roles.
+- the background
+- the border
+- the text
+- the focus outline
+
+Deciding how the user picks a theme, and whether that choice is saved, is a separate job. This example simply defaults to dark.
+
+Tailwind also has a `dark:` prefix, as in `bg-white dark:bg-gray-900`, which writes both colors on every element. Named color roles like `surface` keep that pair in one place instead. Either works with Tailwind. This article uses the color roles.
 
 A name like `muted` doesn't check contrast for you, so test that text stays readable and focus outlines stay visible in both themes.
 
@@ -351,7 +404,7 @@ export interface Task {
 }
 ```
 
-The row needs two connections to the board. An **input** passes data into a component, so the board can hand the row a task. An **output** lets a component emit its own event, so the row can tell the board the checkbox changed. The row never changes the task itself; it reports the choice and the board updates its list.
+The row needs two connections to the board. An **input** passes data into a component, so the board can hand the row a task. An **output** lets a component emit its own event, so the row can tell the board the checkbox changed. The row never changes the task itself. It reports the choice. The board updates its list.
 
 Save this as `task-row.ts`:
 
@@ -396,19 +449,28 @@ Here's what to notice:
 
 - `input.required<Task>()` means the board must pass a task. Forgetting it is a compile error. Calling `task()` reads the current task.
 - When the checkbox changes, `doneChange.emit(checkbox.checked)` sends `true` or `false` to the board.
-- The label now uses the palette: `border-line`, `bg-surface`, and `text-foreground`.
+- The label now uses the palette:
+  - `border-line`
+  - `bg-surface`
+  - `text-foreground`
 - The span always has `min-w-0 break-words`, so long titles wrap. Angular's `[class]` binding adds `line-through text-muted` when the task is done. `computed` recalculates that class list whenever `task()` changes.
-- `focus-visible:outline-2` uses a **variant**: the part before `:` is a condition, and the utility after it applies only when the condition holds. Here the outline appears only when the checkbox has keyboard focus.
-- `accent-accent` looks odd, but it's two names: `accent-` is the utility for the CSS `accent-color` property, and `accent` is the palette color. It colors the native checkbox, which still provides its own keyboard support.
+- `focus-visible:outline-2` uses a **variant**. The part before `:` is a condition. The utility after it applies only when the condition holds. Here the outline appears only when the checkbox has keyboard focus.
+- `accent-accent` looks odd, but it's two names. `accent-` is the utility for the CSS `accent-color` property. `accent` is the palette color. `accent-accent` colors the native checkbox, which still provides its own keyboard support.
 - `host: { class: "block" }` puts `block` on the `<task-row>` element itself. That element is still in the page and takes part in layout, so it needs a display value like any other element.
 
 ### Make the three changes
 
 Now answer the opening question for this row.
 
-**More breathing room:** open `task-row.ts` and change `gap-3` to `gap-4` and `p-3` to `p-4`. Each becomes `1rem`. You didn't search for a selector, check who else uses a class, or add an override. Every row on the board changes, because they all come from this component, and nothing else changes, because these classes sit on this component's elements only.
+**More breathing room:** open `task-row.ts` and change `gap-3` to `gap-4` and `p-3` to `p-4`. Each becomes `1rem`. You didn't have to:
 
-Replace the old class rather than adding the new one. If the list contains both `p-3` and `p-4`, putting `p-4` last doesn't make it win. The browser ignores the order of names in the `class` attribute; the order of the generated rules in the stylesheet decides, and you don't control that from the template.
+- search for a selector
+- check who else uses a class
+- add an override
+
+Every row on the board changes, because they all come from this component. Nothing else changes, because these classes sit on this component's elements only.
+
+Replace the old class rather than adding the new one. If the list contains both `p-3` and `p-4`, putting `p-4` last doesn't make it win. The browser ignores the order of names in the `class` attribute. The order of the generated rules in the stylesheet decides. You don't control that order from the template.
 
 **Completed look:** the condition and its presentation sit together in `completedClasses`. To change how a completed task looks, you edit that one string.
 
@@ -418,7 +480,17 @@ Keep each class name written out in full. Tailwind finds classes by reading your
 
 ### Use the row in the board
 
-In `task-board.ts`, delete the `Task` interface and import it from `./task` instead. Import `TaskRow` from `./task-row` and add `imports: [TaskRow]` to the `@Component` metadata. Keep the board's signals, computed values, and methods from part 1.
+In `task-board.ts`:
+
+1. Delete the `Task` interface and import it from `./task` instead.
+2. Import `TaskRow` from `./task-row`.
+3. Add `imports: [TaskRow]` to the `@Component` metadata.
+
+The board keeps these from part 1:
+
+- its signals
+- its computed values
+- its methods
 
 In the template, the repeated row markup becomes one element:
 
@@ -432,7 +504,11 @@ In the template, the repeated row markup becomes one element:
 </ul>
 ```
 
-`$event` holds whatever the output emitted. Because the row emits a boolean, `$event` here is `true` or `false`, the same value the old template passed as `checkbox.checked`. So `setDone` works unchanged: it replaces the task, the count updates, and focus moves to the filter if the row disappears.
+`$event` holds whatever the output emitted. Because the row emits a boolean, `$event` here is `true` or `false`, the same value the old template passed as `checkbox.checked`. So `setDone` works unchanged:
+
+- it replaces the task
+- the count updates
+- focus moves to the filter if the row disappears
 
 `space-y-2` adds space between the list items. `role="list"` stays on the `<ul>` for a reason covered under [What the pairing costs](#what-the-pairing-costs).
 
@@ -493,48 +569,79 @@ The rest of the board template gets utility classes the same way:
 </main>
 ```
 
-On the title input, `basis-48` asks for a width of `12rem`, `grow` lets it take spare space, and `flex-wrap` on its parent moves the button to the next line when there isn't room for both.
+On the title input:
+
+- `basis-48` asks for a width of `12rem`
+- `grow` lets it take spare space
+
+On the input's parent, `flex-wrap` moves the button to the next line when there isn't room for both.
 
 </details>
 
-The board's behavior hasn't changed. The task rules from part 1 still decide what happens; the template now gets its look from utilities, and each task's row comes from one component instead of markup repeated inline.
+The board's behavior hasn't changed. The task rules from part 1 still decide what happens. The template now gets its look from utilities. Each task's row comes from one component instead of markup repeated inline.
 
 ## What the pairing costs
 
 ### Templates get denser
 
-The row's class list is much longer than `class="task-row"`. The information that used to sit behind a name in a stylesheet is now on the element, and you still have to read it. Breaking attributes across lines helps, and so does moving a repeated piece into a component. Hiding every long class list behind a vague wrapper component just moves the information somewhere harder to find.
+The row's class list is much longer than `class="task-row"`. The information that used to sit behind a name in a stylesheet is now on the element. You still have to read it. Breaking attributes across lines helps. So does moving a repeated piece into a component. Hiding every long class list behind a vague wrapper component just moves the information somewhere harder to find.
 
 ### You learn a vocabulary and a tool
 
-Your team has to learn how utility names map to CSS, how variants work, and how Tailwind finds class names in source files. A few details catch people out:
+Your team has to learn:
+
+- how utility names map to CSS
+- how variants work
+- how Tailwind finds class names in source files
+
+A few details catch people out:
 
 - The examples use Tailwind 4, which is configured in CSS with `@theme`. Older versions and many tutorials use a JavaScript config file instead.
 - Tailwind 4 targets modern browsers. Check its [compatibility page](https://tailwindcss.com/docs/compatibility) if you need to support older ones.
 - Tailwind 4 isn't designed to be used together with Sass, Less, or Stylus. If a project already uses Sass heavily, that's a migration cost.
-- `@import "tailwindcss"` includes **Preflight**, a set of base styles that resets browser defaults. For example, headings lose their default size and lists lose their bullets. That's why the board template sets its heading size explicitly, and why the list keeps `role="list"`: some browsers stop announcing a list to screen readers once its bullets are removed.
+- `@import "tailwindcss"` includes **Preflight**, a set of base styles that resets browser defaults. For example, headings lose their default size and lists lose their bullets. That's why the board template sets its heading size explicitly. It's also why the list keeps `role="list"`: some browsers stop announcing a list to screen readers once its bullets are removed.
 
 ### Consistency still takes discipline
 
-Using `p-3` and `gap-3` draws from the shared spacing scale, which makes reusing established values easy. It doesn't decide which spacing suits the task row; that's still a design decision.
+Using `p-3` and `gap-3` draws from the shared spacing scale, which makes reusing established values easy. The scale doesn't decide which spacing suits the task row. That's still a design decision.
 
-Tailwind also accepts one-off values in square brackets, such as `p-[13px]`. That's useful as an escape hatch, but it means installing Tailwind doesn't enforce consistency on its own. If one-off values keep appearing, the design needs a new shared value, and that's a conversation to have with the designer.
+Tailwind also accepts one-off values in square brackets, such as `p-[13px]`. That's useful as an escape hatch. But it means installing Tailwind doesn't enforce consistency on its own. If one-off values keep appearing, the design needs a new shared value. That's a conversation to have with the designer.
 
 ### CSS knowledge is still required
 
-`flex`, `min-w-0`, and `break-words` only help if you understand the layout problem they solve. A class name won't tell you why a title overflows or why another rule wins. And utilities are global CSS rules from `styles.css`, so they reach every component's elements, the same as any other global rule.
+These classes only help if you understand the layout problem they solve:
+
+- `flex`
+- `min-w-0`
+- `break-words`
+
+A class name won't tell you why a title overflows or why another rule wins. And utilities are global CSS rules from `styles.css`, so they reach every component's elements, the same as any other global rule.
 
 ### Accessibility comes from HTML and behavior
 
-Tailwind styles elements. The checkbox's keyboard support, its label, form validation, focus movement, and the live remaining count all come from the HTML and the behavior carried over from part 1. A custom control still needs its own behavior and accessibility work, or a control library that provides it. You can use Tailwind for presentation and a library for complex controls together.
+Tailwind styles elements. These all come from the HTML and the behavior carried over from part 1:
+
+- the checkbox's keyboard support
+- the checkbox's label
+- form validation
+- focus movement
+- the live remaining count
+
+A custom control still needs its own behavior and accessibility work, or a control library that provides it. You can use Tailwind for presentation and a library for complex controls together.
 
 ### Plain CSS still has a place
 
-A named animation, a complicated selector, or a rule that's simply clearer as CSS can live in a stylesheet. Utilities can be the default without being the only tool.
+These can live in a stylesheet:
+
+- a named animation
+- a complicated selector
+- a rule that's simply clearer as CSS
+
+Utilities can be the default without being the only tool.
 
 ## Where each styling change goes
 
-Back to the opening question: when you need to change how something looks, where do you go, and what else changes with it?
+Back to the opening question. The table shows where you go for each approach, and what else changes with it:
 
 | Approach                 | Where you go                            | What else changes                                      |
 | ------------------------ | --------------------------------------- | ------------------------------------------------------ |
@@ -548,13 +655,26 @@ Back to the opening question: when you need to change how something looks, where
 Components give you the "one place" and the predictable reach. Tailwind adds the rest:
 
 - **Locality:** the structure and its presentation are on the same lines of the same file.
-- **Component-based reuse:** the task row shares its markup, its label, the event it emits, and its look, not just a CSS rule.
-- **Less selector management:** no class names to invent, no selectors to search for, no overrides tied to an ancestor.
+- **Component-based reuse:** the task row shares more than a CSS rule:
+  - its markup
+  - its label
+  - the event it emits
+  - its look
+- **Less selector management:**
+  - no class names to invent
+  - no selectors to search for
+  - no overrides tied to an ancestor
 - **Consistent design values:** spacing comes from one scale and colors from one palette, so the light theme was a single block of CSS.
 - **Visual control:** you build the design you were given instead of reshaping a library's design.
 - **Faster iteration:** the breathing-room change was two class names in one file.
 
-You pay for it with denser templates, a vocabulary and a build tool to learn, and consistency that still depends on your team. If those costs outweigh the benefits, for example in a project built on Material or with a lot of working component CSS, a different combination fits better.
+You pay for it with:
+
+- denser templates
+- a vocabulary and a build tool to learn
+- consistency that still depends on your team
+
+If those costs outweigh the benefits, for example in a project built on Material or with a lot of working component CSS, a different combination fits better.
 
 ## Closing check
 
