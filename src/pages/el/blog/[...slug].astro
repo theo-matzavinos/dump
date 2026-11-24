@@ -1,0 +1,37 @@
+---
+import { type CollectionEntry, getCollection, render } from 'astro:content';
+import BlogPost from '../../../layouts/BlogPost.astro';
+import { getVisibleBlogPosts } from '../../../utils/blog';
+import { articleHref } from '../../../utils/language';
+
+export async function getStaticPaths() {
+	const [englishPosts, posts] = await Promise.all([getCollection('blog'), getCollection('blogEl')]);
+
+	const englishIds = new Set<string>();
+	for (const post of getVisibleBlogPosts(englishPosts)) {
+		englishIds.add(post.id);
+	}
+
+	const paths = [];
+	for (const post of getVisibleBlogPosts(posts)) {
+		// A Greek article is paired with its English source only through the shared id.
+		if (!englishIds.has(post.id)) {
+			throw new Error(`Greek article "${post.id}" has no published English article with the same id`);
+		}
+		paths.push({ params: { slug: post.id }, props: { post, translationHref: articleHref('en', post.id) } });
+	}
+	return paths;
+}
+
+interface Props {
+	post: CollectionEntry<'blogEl'>;
+	translationHref: string;
+}
+
+const { post, translationHref } = Astro.props;
+const { Content } = await render(post);
+---
+
+<BlogPost {...post.data} language="el" translationHref={translationHref}>
+	<Content />
+</BlogPost>

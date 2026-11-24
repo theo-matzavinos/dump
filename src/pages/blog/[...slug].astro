@@ -2,21 +2,36 @@
 import { type CollectionEntry, getCollection, render } from 'astro:content';
 import BlogPost from '../../layouts/BlogPost.astro';
 import { getVisibleBlogPosts } from '../../utils/blog';
+import { articleHref } from '../../utils/language';
 
 export async function getStaticPaths() {
-	const posts = getVisibleBlogPosts(await getCollection('blog'));
-	return posts.map((post) => ({
-		params: { slug: post.id },
-		props: post,
-	}));
+	const [posts, greekPosts] = await Promise.all([getCollection('blog'), getCollection('blogEl')]);
+
+	const greekIds = new Set<string>();
+	for (const post of getVisibleBlogPosts(greekPosts)) {
+		greekIds.add(post.id);
+	}
+
+	const paths = [];
+	for (const post of getVisibleBlogPosts(posts)) {
+		let translationHref: string | undefined;
+		if (greekIds.has(post.id)) {
+			translationHref = articleHref('el', post.id);
+		}
+		paths.push({ params: { slug: post.id }, props: { post, translationHref } });
+	}
+	return paths;
 }
 
-type Props = CollectionEntry<'blog'>;
+interface Props {
+	post: CollectionEntry<'blog'>;
+	translationHref: string | undefined;
+}
 
-const post = Astro.props;
+const { post, translationHref } = Astro.props;
 const { Content } = await render(post);
 ---
 
-<BlogPost {...post.data}>
+<BlogPost {...post.data} language="en" translationHref={translationHref}>
 	<Content />
 </BlogPost>

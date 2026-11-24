@@ -1,24 +1,47 @@
 ---
 import ThemeToggle from './ThemeToggle.astro';
+import { languageLabels, languageRoot, ui, type Language } from '../utils/language';
 
 interface Props {
 	backToIndex: boolean;
+	language: Language;
+	// The same page in the other language; the switch only renders when it exists.
+	translationHref: string | undefined;
 }
 
-const { backToIndex } = Astro.props;
-const indexHref = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
+const { backToIndex, language, translationHref } = Astro.props;
+const strings = ui[language];
+
+const languageLinks: { language: Language; href: string }[] = [];
+if (translationHref) {
+	const currentHref = Astro.url.pathname;
+	if (language === 'en') {
+		languageLinks.push({ language: 'en', href: currentHref }, { language: 'el', href: translationHref });
+	} else {
+		languageLinks.push({ language: 'en', href: translationHref }, { language: 'el', href: currentHref });
+	}
+}
 ---
 
 <header class="site-header">
 	<div class="site-header__inner">
 		{
 			backToIndex && (
-				<nav aria-label="Article navigation">
-					<a class="back-link" href={indexHref}>All articles</a>
+				<nav aria-label={strings.articleNavigation}>
+					<a class="back-link" href={languageRoot(language)}>{strings.allArticles}</a>
 				</nav>
 			)
 		}
-		<ThemeToggle />
+		<ThemeToggle language={language} />
+		{
+			languageLinks.length > 0 && (
+				<nav class="language-nav" aria-label={strings.language}>
+					{languageLinks.map((link) => (
+						<a href={link.href} lang={link.language} hreflang={link.language} aria-current={link.language === language ? 'page' : undefined}>{languageLabels[link.language]}</a>
+					))}
+				</nav>
+			)
+		}
 	</div>
 </header>
 
@@ -48,6 +71,32 @@ const indexHref = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
 		align-items: center;
 		min-height: 44px;
 		font-size: 1rem;
+	}
+
+	.language-nav {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	.language-nav a {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+		border-radius: 0.35rem;
+		color: var(--text-primary);
+		text-decoration: none;
+	}
+
+	.language-nav a:hover {
+		color: var(--accent);
+		background: var(--accent-soft);
+	}
+
+	.language-nav a[aria-current="page"] {
+		font-weight: 700;
+		text-decoration: underline;
 	}
 
 	@media (max-width: 720px) {

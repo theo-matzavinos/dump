@@ -1,4 +1,13 @@
+@font-face {
+  font-family: "Source Sans 3 Greek";
+  src: url("../assets/fonts/source-sans-3-greek.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0370-03FF;
+}
+
 :root {
+  --font-prose: "Source Sans 3 Greek", var(--font-sans);
   --font-mono: "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular", monospace;
   --max-width: 72rem;
   --reading-width: 70ch;
@@ -47,7 +56,7 @@ body {
   min-height: 100vh;
   background: var(--page);
   color: var(--text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--font-prose);
   font-size: 19px;
   line-height: 1.7;
   overflow-wrap: break-word;
@@ -285,6 +294,11 @@ hr {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 0.3em;
+}
+
+.article-list__empty {
+  margin: 0;
+  color: var(--text-muted);
 }
 
 .article-item {

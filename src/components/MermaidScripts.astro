@@ -17,13 +17,23 @@
 			return;
 		}
 
+		// Mermaid measures labels once and fixes the box sizes, so Greek labels must not be
+		// measured in a fallback font that gets swapped out later.
+		if (document.documentElement.lang === 'el') {
+			try {
+				await document.fonts.load('1em "Source Sans 3 Greek"', 'Ελ');
+			} catch {
+				// Render with the fallback font if the Greek face fails to load.
+			}
+		}
+
 		const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'neutral';
 
 		if (theme !== activeTheme) {
 			mermaid.initialize({
 				startOnLoad: false,
 				securityLevel: 'loose',
-				fontFamily: 'var(--font-sans)',
+				fontFamily: 'var(--font-prose)',
 				flowchart: { useMaxWidth: false },
 				sequence: { useMaxWidth: false },
 				theme,
@@ -35,8 +45,13 @@
 		await mermaid.run({ nodes });
 	};
 
+	// Renders run one at a time, so a theme change during the Greek font wait can't reset
+	// diagram nodes while an earlier render is still using them.
+	let renders = Promise.resolve();
 	const scheduleRender = () => {
-		void renderDiagrams();
+		renders = renders.then(renderDiagrams).catch((error: unknown) => {
+			console.error(error);
+		});
 	};
 
 	if (document.readyState === 'loading') {

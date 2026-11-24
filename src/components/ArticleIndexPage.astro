@@ -1,0 +1,51 @@
+---
+import { getCollection } from 'astro:content';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import { getVisibleBlogPosts, type BlogEntry } from '../utils/blog';
+import { languageRoot, ui, type Language } from '../utils/language';
+import ArticleIndex from './ArticleIndex.astro';
+
+type Audience = BlogEntry['data']['audience'][number];
+
+interface Props {
+	language: Language;
+	current: Audience | 'all';
+}
+
+const { language, current } = Astro.props;
+const strings = ui[language];
+
+let collection: BlogEntry[];
+if (language === 'el') {
+	collection = await getCollection('blogEl');
+} else {
+	collection = await getCollection('blog');
+}
+
+const posts: BlogEntry[] = [];
+for (const post of getVisibleBlogPosts(collection)) {
+	if (current === 'all' || post.data.audience.includes(current)) {
+		posts.push(post);
+	}
+}
+
+const headings = {
+	all: strings.articles,
+	frontend: strings.frontendArticles,
+	backend: strings.backendArticles,
+};
+const heading = headings[current];
+
+let otherLanguage: Language = 'el';
+if (language === 'el') {
+	otherLanguage = 'en';
+}
+let translationHref = languageRoot(otherLanguage);
+if (current !== 'all') {
+	translationHref = `${translationHref}${current}/`;
+}
+---
+
+<SiteLayout title={heading} description={strings.siteDescription} language={language} translationHref={translationHref}>
+	<ArticleIndex language={language} posts={posts} current={current} heading={heading} />
+</SiteLayout>

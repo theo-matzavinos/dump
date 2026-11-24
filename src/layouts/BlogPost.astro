@@ -2,31 +2,36 @@
 import type { CollectionEntry } from 'astro:content';
 import FormattedDate from '../components/FormattedDate.astro';
 import MermaidScripts from '../components/MermaidScripts.astro';
+import { ui, type Language } from '../utils/language';
 import SiteLayout from './SiteLayout.astro';
 
-type Props = CollectionEntry<'blog'>['data'];
+type Props = CollectionEntry<'blog'>['data'] & {
+	language: Language;
+	translationHref: string | undefined;
+};
 
-const { title, description, pubDate, updatedDate, tags = [] } = Astro.props;
+const { title, description, pubDate, updatedDate, tags = [], language, translationHref } = Astro.props;
+const strings = ui[language];
 ---
 
-<SiteLayout title={title} description={description} backToIndex>
+<SiteLayout title={title} description={description} language={language} translationHref={translationHref} backToIndex>
 	<article class="article">
 		<header class="article-header">
 			<h1>{title}</h1>
 			<p class="article-description">{description}</p>
 			<div class="article-meta">
-				<span><FormattedDate date={pubDate} /></span>
+				<span><FormattedDate date={pubDate} locale={strings.dateLocale} /></span>
 				{
 					updatedDate && (
 						<span>
-							Updated <FormattedDate date={updatedDate} />
+							{strings.updated} <FormattedDate date={updatedDate} locale={strings.dateLocale} />
 						</span>
 					)
 				}
 			</div>
 			{
 				tags.length > 0 && (
-					<ul class="tag-list" aria-label="Tags">
+					<ul class="tag-list" aria-label={strings.tags}>
 						{tags.map((tag) => <li>{tag}</li>)}
 					</ul>
 				)

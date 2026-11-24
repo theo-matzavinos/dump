@@ -28,3 +28,7 @@
 - Show code in small slices, each followed by what to notice. Link or collapse full files instead of dumping long listings, and keep styling classes out of examples that aren't about styling.
 - Keep the Contents list. Limit closing quizzes to three or four questions that test the article's main point.
 - When an article is published on a day that already has one, give its `pubDate` a UTC time one hour after that day's latest, starting at `09:00:00Z`. Articles with the same `pubDate` sort by file name instead of publication order.
+
+# Greek translations
+
+- Greek articles live in `src/content/blog-el/`, one per English article with the same file name. Follow `docs/translation-el.md` for frontmatter, heading ids, links, what stays in English and the term glossary.

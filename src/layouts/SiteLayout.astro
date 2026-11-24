@@ -2,25 +2,41 @@
 import type { ImageMetadata } from 'astro';
 import BaseHead from '../components/BaseHead.astro';
 import Header from '../components/Header.astro';
+import { ui, type Language } from '../utils/language';
 
 interface Props {
 	title: string;
 	description: string;
+	language: Language;
+	// The same page in the other language; undefined when it doesn't exist.
+	translationHref: string | undefined;
 	image?: ImageMetadata;
 	backToIndex?: boolean;
 }
 
-const { title, description, image, backToIndex = false } = Astro.props;
+const { title, description, language, translationHref, image, backToIndex = false } = Astro.props;
+
+const alternates: { language: Language; href: URL }[] = [];
+if (translationHref) {
+	let otherLanguage: Language = 'el';
+	if (language === 'el') {
+		otherLanguage = 'en';
+	}
+	alternates.push({ language, href: new URL(Astro.url.pathname, Astro.site) });
+	alternates.push({ language: otherLanguage, href: new URL(translationHref, Astro.site) });
+	alternates.sort((a, b) => a.language.localeCompare(b.language));
+}
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={language}>
 	<head>
 		<BaseHead title={title} description={description} image={image} />
+		{alternates.map((alternate) => <link rel="alternate" hreflang={alternate.language} href={alternate.href} />)}
 	</head>
 	<body>
-		<a class="skip-link" href="#main-content">Skip to content</a>
-		<Header backToIndex={backToIndex} />
+		<a class="skip-link" href="#main-content">{ui[language].skip}</a>
+		<Header backToIndex={backToIndex} language={language} translationHref={translationHref} />
 		<main id="main-content" class="site-shell" tabindex="-1">
 			<slot />
 		</main>

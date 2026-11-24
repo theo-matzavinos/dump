@@ -47,6 +47,9 @@ flowchart TD
 ```
 ````
 
+Greek translations go in `src/content/blog-el/` with the English file name, and are
+published under `/dump/el/`. See [the translation rules](docs/translation-el.md).
+
 For runnable article examples, see [the small browser-check workflow](docs/article-checks.md).
 It extracts identified fences and validates browser result elements and measured viewports.
 

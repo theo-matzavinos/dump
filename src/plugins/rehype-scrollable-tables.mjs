@@ -1,4 +1,6 @@
-function wrapTables(node) {
+import { isGreekArticle } from "./remark-greek-articles.mjs";
+
+function wrapTables(node, label) {
   if (!Array.isArray(node.children)) {
     return;
   }
@@ -6,7 +8,7 @@ function wrapTables(node) {
   for (let index = 0; index < node.children.length; index++) {
     const child = node.children[index];
 
-    wrapTables(child);
+    wrapTables(child, label);
 
     if (child.type === "element" && child.tagName === "table") {
       node.children[index] = {
@@ -16,7 +18,7 @@ function wrapTables(node) {
           className: ["table-scroll"],
           tabIndex: 0,
           role: "region",
-          ariaLabel: "Data table",
+          ariaLabel: label,
         },
         children: [child],
       };
@@ -25,5 +27,11 @@ function wrapTables(node) {
 }
 
 export default function rehypeScrollableTables() {
-  return wrapTables;
+  return (tree, file) => {
+    let label = "Data table";
+    if (isGreekArticle(file)) {
+      label = "Πίνακας δεδομένων";
+    }
+    wrapTables(tree, label);
+  };
 }
