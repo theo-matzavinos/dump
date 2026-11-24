@@ -111,9 +111,9 @@ Accept: application/json
 - το path, `/api/tasks`, που λέει σε τι θέλεις να γίνει·
 - την έκδοση του πρωτοκόλλου, `HTTP/1.1`.
 
-Ο `Host` ονομάζει το site που ζητάς. Το HTTP/1.1 τον απαιτεί. Μία διεύθυνση IP μπορεί να σερβίρει πολλά sites, οπότε η διεύθυνση μόνη της δεν αρκεί για να διαλέξει ένα.
+Το `Host` ονομάζει το site που ζητάς. Το HTTP/1.1 το απαιτεί. Μία διεύθυνση IP μπορεί να σερβίρει πολλά sites, οπότε η διεύθυνση μόνη της δεν αρκεί για να διαλέξει ένα.
 
-Οι γραμμές σε αυτά τα παραδείγματα τελειώνουν με απλές αλλαγές γραμμής για να διαβάζονται εύκολα. Στην πραγματική μετάδοση, το HTTP/1.1 τελειώνει κάθε γραμμή με δύο χαρακτήρες, ένα carriage return και ένα line feed (CRLF). Η κενή γραμμή τελειώνει τους headers, ακόμα κι όταν δεν ακολουθεί body.
+Οι γραμμές σε αυτά τα παραδείγματα τελειώνουν με απλές αλλαγές γραμμής για να διαβάζονται εύκολα. Στην πραγματική μετάδοση, το HTTP/1.1 τελειώνει κάθε γραμμή με δύο χαρακτήρες, ένα carriage return και ένα line feed (CRLF). Η κενή γραμμή τελειώνει τα headers, ακόμα κι όταν δεν ακολουθεί body.
 
 ### Το request του παραδείγματος: αποθήκευση μιας εργασίας {#the-running-request-saving-a-task}
 
@@ -128,7 +128,7 @@ Content-Length: 47
 {"title":"Write the HTTP article","done":false}
 ```
 
-Ο `Content-Type` λέει ότι το body είναι JSON. Ο `Content-Length` λέει πόσα bytes θα διαβαστούν μετά την κενή γραμμή. Εδώ είναι ακριβώς τα 47 bytes του JSON, χωρίς αλλαγή γραμμής στο τέλος.
+Το `Content-Type` λέει ότι το body είναι JSON. Το `Content-Length` λέει πόσα bytes θα διαβαστούν μετά την κενή γραμμή. Εδώ είναι ακριβώς τα 47 bytes του JSON, χωρίς αλλαγή γραμμής στο τέλος.
 
 Αυτός ο αριθμός μετρά **bytes**, όχι χαρακτήρες ενός string της JavaScript. Τα δύο συμπίπτουν για τα βασικά αγγλικά γράμματα, τα ψηφία και τα σημεία στίξης, αλλά όχι πέρα από αυτά. Στο UTF-8, τη συνηθισμένη κωδικοποίηση κειμένου στο web, το `é` πιάνει δύο bytes:
 
@@ -137,7 +137,7 @@ Content-Length: 47
 new TextEncoder().encode("é").length; // 2 bytes in UTF-8
 ```
 
-Οι headers απλώς περιγράφουν το body. Δεν κάνουν έγκυρο το περιεχόμενό του, οπότε ο server πρέπει ακόμα να ελέγξει την εργασία και να αποφασίσει αν αυτός που καλεί επιτρέπεται να τη δημιουργήσει.
+Τα headers απλώς περιγράφουν το body. Δεν κάνουν έγκυρο το περιεχόμενό του, οπότε ο server πρέπει ακόμα να ελέγξει την εργασία και να αποφασίσει αν αυτός που καλεί επιτρέπεται να τη δημιουργήσει.
 
 ### Η απάντηση {#the-response}
 
@@ -184,7 +184,7 @@ hello
 - ένα `204 No Content`
 - ένα `304 Not Modified`
 
-Ένα μήνυμα επίσης δεν πρέπει ποτέ να έχει και `Content-Length` και `Transfer-Encoding`. Αν ένας **proxy** (ένας server που κάθεται στη μέση και προωθεί requests) εμπιστεύεται τον έναν και ο server πίσω του εμπιστεύεται τον άλλον, διαφωνούν για το πού τελειώνει ένα request και πού αρχίζει το επόμενο. Οι επιτιθέμενοι εκμεταλλεύονται ακριβώς αυτό. Δεν θα το συναντήσεις από το `fetch`, γιατί ο browser γράφει μόνος του αυτούς τους headers.
+Ένα μήνυμα επίσης δεν πρέπει ποτέ να έχει και `Content-Length` και `Transfer-Encoding`. Αν ένας **proxy** (ένας server που κάθεται στη μέση και προωθεί requests) εμπιστεύεται το ένα και ο server πίσω του εμπιστεύεται το άλλο, διαφωνούν για το πού τελειώνει ένα request και πού αρχίζει το επόμενο. Οι επιτιθέμενοι εκμεταλλεύονται ακριβώς αυτό. Δεν θα το συναντήσεις από το `fetch`, γιατί ο browser γράφει μόνος του αυτά τα headers.
 
 ## Methods και status codes {#methods-and-status-codes}
 
@@ -193,7 +193,7 @@ hello
 | Method | Τι ζητά |
 | --- | --- |
 | GET | Διάβασε τα δεδομένα σε αυτό το URL χωρίς να αλλάξεις τίποτα |
-| HEAD | Ό,τι και το GET, αλλά στείλε πίσω μόνο τους headers |
+| HEAD | Ό,τι και το GET, αλλά στείλε πίσω μόνο τα headers |
 | POST | Επεξεργάσου το body του request· συχνά «δημιούργησε ένα νέο αντικείμενο», αλλά μπορεί να είναι οτιδήποτε |
 | PUT | Αντικατέστησε ό,τι υπάρχει σε αυτό το URL με το body του request |
 | PATCH | Άλλαξε ένα μέρος από ό,τι υπάρχει σε αυτό το URL |
@@ -225,7 +225,7 @@ hello
 
 ## Headers {#headers}
 
-Οι headers διαβάζονται πιο εύκολα όταν τους ομαδοποιείς κατά την ερώτηση που απαντούν:
+Τα headers διαβάζονται πιο εύκολα όταν τα ομαδοποιείς κατά την ερώτηση που απαντούν:
 
 | Ομάδα | Παραδείγματα | Ερώτηση που απαντούν |
 | --- | --- | --- |
@@ -236,7 +236,7 @@ hello
 | Ταυτότητα | `Authorization`, `Cookie`, `Set-Cookie` | Ποιος κάνει αυτό το request, και σε ποιο session ανήκει; |
 | Cross-origin κοινή χρήση | `Origin`, `Access-Control-*` | Μπορεί η JavaScript του browser να διαβάσει αυτή την απάντηση από άλλο origin; |
 
-Δύο ζευγάρια μπερδεύονται συχνά. Ο `Accept: application/json` ζητά απάντηση σε JSON, ενώ ο `Content-Type: application/json` περιγράφει το body του μηνύματος που τον μεταφέρει. Και ο `Content-Encoding: gzip` σημαίνει ότι το body είναι συμπιεσμένο, ενώ ο `Transfer-Encoding: chunked` περιγράφει πώς χωρίζεται για να σταλεί. Μια απάντηση μπορεί να έχει και τα δύο.
+Δύο ζευγάρια μπερδεύονται συχνά. Το `Accept: application/json` ζητά απάντηση σε JSON, ενώ το `Content-Type: application/json` περιγράφει το body του μηνύματος που το μεταφέρει. Και το `Content-Encoding: gzip` σημαίνει ότι το body είναι συμπιεσμένο, ενώ το `Transfer-Encoding: chunked` περιγράφει πώς χωρίζεται για να σταλεί. Μια απάντηση μπορεί να έχει και τα δύο.
 
 ## Συνδέσεις, HTTP/2 και HTTP/3 {#connections-http2-and-http3}
 
@@ -260,7 +260,7 @@ sequenceDiagram
     Note over B,S: Ξαναχρησιμοποιείται μέχρι να την κλείσει μία από τις δύο πλευρές
 ```
 
-Δεν χρειάζεσαι header `Connection: keep-alive` γι' αυτό. Είναι η προεπιλογή του HTTP/1.1. Ένας header `Connection: close` λέει ότι η σύνδεση θα κλείσει μετά από αυτή την απάντηση.
+Δεν χρειάζεσαι header `Connection: keep-alive` γι' αυτό. Είναι η προεπιλογή του HTTP/1.1. Ένα header `Connection: close` λέει ότι η σύνδεση θα κλείσει μετά από αυτή την απάντηση.
 
 Μη βασίζεσαι όμως στο ότι μια σύνδεση θα μείνει ανοιχτή. Οι servers κλείνουν τις αδρανείς συνδέσεις μετά από λίγα δευτερόλεπτα. Οι proxies τις ρίχνουν όταν έχουν φόρτο. Ο browser απλώς ανοίγει νέα όταν τη χρειάζεται.
 
@@ -290,7 +290,7 @@ sequenceDiagram
 
 - τις methods
 - τα status codes
-- τους headers
+- τα headers
 
 Ούτε η κλήση `fetch` σου αλλάζει. Ο browser και ο server διαλέγουν μια έκδοση που υποστηρίζουν και οι δύο. Για να δεις ποια χρησιμοποίησε ένα request, ενεργοποίησε τη στήλη Protocol στο Network panel. Τα μηνύματα κειμένου σε αυτό το άρθρο είναι HTTP/1.1. Μια καταγραφή HTTP/2 ή HTTP/3 φαίνεται διαφορετική στη μετάδοση, παρόλο που σημαίνει το ίδιο πράγμα.
 
@@ -321,10 +321,10 @@ async function createTask(title) {
 
 - το URL δίνει τον host και το path, `/api/tasks`·
 - το `method` γίνεται η method στην πρώτη γραμμή·
-- το `headers` προσθέτει τους headers που επιτρέπεται να ορίσεις·
+- το `headers` προσθέτει τα headers που επιτρέπεται να ορίσεις·
 - το `body` γίνεται το body.
 
-Τα υπόλοιπα τα προσθέτει ο browser. Ο κώδικάς σου δεν μπορεί να ορίσει μόνος του αυτούς τους headers:
+Τα υπόλοιπα τα προσθέτει ο browser. Ο κώδικάς σου δεν μπορεί να ορίσει μόνος του αυτά τα headers:
 
 - `Host`
 - `Content-Length`
@@ -340,7 +340,7 @@ async function createTask(title) {
 
 ### Πότε κάνει resolve το promise του fetch {#when-the-fetch-promise-resolves}
 
-Το `fetch` κάνει resolve μόλις φτάσουν το status και οι headers, συχνά πριν φτάσει ολόκληρο το body. Μετά το `response.json()` διαβάζει το υπόλοιπο body και το αναλύει, οπότε είναι κι αυτό ασύγχρονο. Το `response.json()` μπορεί επίσης να αποτύχει από μόνο του. Αυτή είναι η αποτυχία 4 από την αρχή.
+Το `fetch` κάνει resolve μόλις φτάσουν το status και τα headers, συχνά πριν φτάσει ολόκληρο το body. Μετά το `response.json()` διαβάζει το υπόλοιπο body και το αναλύει, οπότε είναι κι αυτό ασύγχρονο. Το `response.json()` μπορεί επίσης να αποτύχει από μόνο του. Αυτή είναι η αποτυχία 4 από την αρχή.
 
 Το `response.ok` είναι `true` για τα status από `200` ως `299`. Ένα `404` ή ένα `500` κάνει πάλι **resolve** το promise. Ο server απάντησε, οπότε ο κώδικάς σου είναι αυτός που πρέπει να ελέγξει το status. Το promise κάνει **reject** όταν δεν υπάρχει καθόλου απάντηση που μπορεί να χρησιμοποιηθεί. Μια σύνδεση που απέτυχε ή ένας έλεγχος CORS που απέτυχε κάνει reject με `TypeError`. Ένα request που ακύρωσες με ένα `AbortController` κάνει reject με `AbortError`.
 
@@ -384,14 +384,14 @@ https://app.example.com:8443   → different port
 
 Επειδή ελέγχει μόνο ο browser, το CORS δεν προστατεύει το API σου. Ο καθένας έξω από έναν browser μπορεί ακόμα να το καλέσει, οπότε το API χρειάζεται ακόμα το δικό του authentication.
 
-Η ενσωμάτωση δουλεύει διαφορετικά από την ανάγνωση. Μια σελίδα μπορεί να δείξει μια εικόνα από άλλο origin σε ένα tag `<img>` χωρίς κανέναν header του CORS. Η JavaScript της όμως ακόμα δεν μπορεί να διαβάσει τα bytes της εικόνας. Έτσι το «εμφανίζεται σε ένα tag `<img>`» δεν σημαίνει ότι το `fetch` μπορεί να διαβάσει το ίδιο URL. Το [άρθρο για το πώς ο browser αποδίδει τη σελίδα](/dump/blog/browser-rendering-and-performance/) εξηγεί πώς φορτώνει μια σελίδα τους υπόλοιπους πόρους της.
+Η ενσωμάτωση δουλεύει διαφορετικά από την ανάγνωση. Μια σελίδα μπορεί να δείξει μια εικόνα από άλλο origin σε ένα tag `<img>` χωρίς κανένα header του CORS. Η JavaScript της όμως ακόμα δεν μπορεί να διαβάσει τα bytes της εικόνας. Έτσι το «εμφανίζεται σε ένα tag `<img>`» δεν σημαίνει ότι το `fetch` μπορεί να διαβάσει το ίδιο URL. Το [άρθρο για το πώς ο browser αποδίδει τη σελίδα](/dump/blog/browser-rendering-and-performance/) εξηγεί πώς φορτώνει μια σελίδα τους υπόλοιπους πόρους της.
 
 ## CORS χωρίς preflight {#cors-without-preflight}
 
 Κάποια cross-origin requests φεύγουν αμέσως. Αυτά λέγονται συχνά **simple requests**. Ένα simple request:
 
 - χρησιμοποιεί GET, HEAD ή POST
-- έχει μόνο λίγους επιτρεπόμενους headers
+- έχει μόνο λίγα επιτρεπόμενα headers
 - αν υπάρχει body, έχει μία από αυτές τις τιμές `Content-Type`:
   - `text/plain`
   - `application/x-www-form-urlencoded`
@@ -405,7 +405,7 @@ https://app.example.com:8443   → different port
 const response = await fetch("https://api.example.com/api/tasks");
 ```
 
-Ο browser στέλνει το GET αμέσως και προσθέτει έναν header `Origin` που λέει από πού ήρθε το request:
+Ο browser στέλνει το GET αμέσως και προσθέτει ένα header `Origin` που λέει από πού ήρθε το request:
 
 ```http
 GET /api/tasks HTTP/1.1
@@ -421,7 +421,7 @@ Access-Control-Allow-Origin: https://app.example.com
 Vary: Origin
 ```
 
-Ο `Vary: Origin` λέει στις caches ότι η απάντηση εξαρτάται από τον header `Origin`, ώστε ένα αντίγραφο που φτιάχτηκε για ένα origin να μην ξαναχρησιμοποιείται για άλλο. Το API πρέπει να στέλνει πίσω ένα origin μόνο αφού το ελέγξει απέναντι στη δική του λίστα επιτρεπόμενων origins. Αν αντιγράφει στην απάντηση όποιο `Origin` φτάνει, επιτρέπει σε κάθε site.
+Το `Vary: Origin` λέει στις caches ότι η απάντηση εξαρτάται από το header `Origin`, ώστε ένα αντίγραφο που φτιάχτηκε για ένα origin να μην ξαναχρησιμοποιείται για άλλο. Το API πρέπει να στέλνει πίσω ένα origin μόνο αφού το ελέγξει απέναντι στη δική του λίστα επιτρεπόμενων origins. Αν αντιγράφει στην απάντηση όποιο `Origin` φτάνει, επιτρέπει σε κάθε site.
 
 Μια δημόσια απάντηση που μπορεί να διαβάσει οποιοδήποτε site, χωρίς cookies, μπορεί να χρησιμοποιήσει αντί γι' αυτό ένα wildcard:
 
@@ -429,7 +429,7 @@ Vary: Origin
 Access-Control-Allow-Origin: *
 ```
 
-Τώρα το κομμάτι που ξαφνιάζει τον κόσμο. Αν ο server παραλείψει τον `Access-Control-Allow-Origin`, το GET έγινε κανονικά. Ο server:
+Τώρα το κομμάτι που ξαφνιάζει τον κόσμο. Αν ο server παραλείψει το `Access-Control-Allow-Origin`, το GET έγινε κανονικά. Ο server:
 
 1. το έλαβε
 2. έτρεξε τον κώδικά του
@@ -447,7 +447,7 @@ Access-Control-Allow-Origin: *
 
 ## CORS με preflight {#cors-with-preflight}
 
-Το `createTask` στέλνει `Content-Type: application/json`. Αυτό δεν είναι ένα από τα simple content types. Methods όπως το PUT και το PATCH, και headers όπως ο `Authorization`, βγάζουν επίσης ένα request από την κατηγορία των simple requests.
+Το `createTask` στέλνει `Content-Type: application/json`. Αυτό δεν είναι ένα από τα simple content types. Methods όπως το PUT και το PATCH, και headers όπως το `Authorization`, βγάζουν επίσης ένα request από την κατηγορία των simple requests.
 
 Για αυτά τα requests, ο browser ζητά άδεια πριν στείλει οτιδήποτε. Αυτή η ερώτηση λέγεται **preflight**. Χρησιμοποιεί τη method OPTIONS στο ίδιο path:
 
@@ -460,7 +460,7 @@ Access-Control-Request-Headers: content-type
 
 ```
 
-Πρόσεξε τι αναφέρεται: η method που θέλει να χρησιμοποιήσει το `createTask`, και ο ένας header που δεν είναι στη λίστα του browser με τους simple headers. Ο `Accept` είναι σε εκείνη τη λίστα, οπότε δεν εμφανίζεται.
+Πρόσεξε τι αναφέρεται: η method που θέλει να χρησιμοποιήσει το `createTask`, και το ένα header που δεν είναι στη λίστα του browser με τα simple headers. Το `Accept` είναι σε εκείνη τη λίστα, οπότε δεν εμφανίζεται.
 
 Το API δίνει την άδεια με:
 
@@ -474,14 +474,14 @@ Vary: Origin
 
 ```
 
-Μετά ο browser στέλνει το πραγματικό POST από πριν. Η απάντησή του χρειάζεται τον **δικό της** header `Access-Control-Allow-Origin`. Η άδεια στην απάντηση του OPTIONS δεν κάνει αναγνώσιμη την απάντηση του POST.
+Μετά ο browser στέλνει το πραγματικό POST από πριν. Η απάντησή του χρειάζεται το **δικό της** header `Access-Control-Allow-Origin`. Η άδεια στην απάντηση του OPTIONS δεν κάνει αναγνώσιμη την απάντηση του POST.
 
 ```mermaid
 sequenceDiagram
     participant B as Browser
     participant S as Server του API
     B->>S: OPTIONS /api/tasks: ζητά άδεια για POST με JSON από αυτό το origin
-    S-->>B: 204 με τους headers που επιτρέπουν το request
+    S-->>B: 204 με τα headers που επιτρέπουν το request
     B->>S: POST /api/tasks με το body σε JSON
     S-->>B: 201 Created με Access-Control-Allow-Origin
     Note over B: Δίνει την απάντηση στο createTask
@@ -490,11 +490,11 @@ sequenceDiagram
 Αυτό δίνει δύο διαφορετικούς τρόπους αποτυχίας:
 
 - **Το preflight αποτυγχάνει:** ο browser δεν στέλνει ποτέ το POST. Δεν δημιουργείται εργασία.
-- **Στην απάντηση του POST λείπει ο `Access-Control-Allow-Origin`:** ο server έχει ήδη δημιουργήσει την εργασία, αλλά το `createTask` βλέπει ένα promise που έκανε reject.
+- **Στην απάντηση του POST λείπει το `Access-Control-Allow-Origin`:** ο server έχει ήδη δημιουργήσει την εργασία, αλλά το `createTask` βλέπει ένα promise που έκανε reject.
 
 Και τα δύο φαίνονται ίδια στον κώδικά σου: ένα `TypeError`. Η δεύτερη περίπτωση είναι ο λόγος που δεν πρέπει να ξαναδοκιμάζεις στα τυφλά ένα POST που απέτυχε. Η πρώτη απόπειρα μπορεί να πέτυχε. Αν πέτυχε, μια νέα δοκιμή δημιουργεί δεύτερο αντίγραφο της εργασίας.
 
-Ο `Access-Control-Max-Age: 600` αφήνει τον browser να κρατήσει την άδεια στην cache για ως 600 δευτερόλεπτα. Οι browsers εφαρμόζουν επίσης τα δικά τους ανώτατα όρια. Οπότε μην περιμένεις ένα request OPTIONS πριν από κάθε αποθήκευση. Το preflight δεν κουβαλά ποτέ cookies, οπότε ένα API που απαιτεί συνδεδεμένο session για να απαντήσει στο OPTIONS εμποδίζει το πραγματικό request να σταλεί ποτέ.
+Το `Access-Control-Max-Age: 600` αφήνει τον browser να κρατήσει την άδεια στην cache για ως 600 δευτερόλεπτα. Οι browsers εφαρμόζουν επίσης τα δικά τους ανώτατα όρια. Οπότε μην περιμένεις ένα request OPTIONS πριν από κάθε αποθήκευση. Το preflight δεν κουβαλά ποτέ cookies, οπότε ένα API που απαιτεί συνδεδεμένο session για να απαντήσει στο OPTIONS εμποδίζει το πραγματικό request να σταλεί ποτέ.
 
 ## Credentials και headers που μπορεί να διαβάσει η JavaScript {#credentials-and-exposed-headers}
 
@@ -518,15 +518,15 @@ Vary: Origin
 
 Το wildcard `*` δεν επιτρέπεται εδώ, ακόμα κι αν έτυχε να μη σταλεί κανένα cookie. Όταν ένα request με credentials χρειάζεται preflight, και η απάντηση του preflight χρειάζεται `Access-Control-Allow-Credentials: true`.
 
-Ένα token που βάζεις μόνος σου σε έναν header `Authorization` είναι άλλο πράγμα. Το `credentials: "include"` δεν το επισυνάπτει. Το επισυνάπτει ο κώδικάς σου. Επειδή ο `Authorization` προκαλεί preflight, το API πρέπει να τον επιτρέψει στον `Access-Control-Allow-Headers`. Ο `Authorization` πρέπει να αναφέρεται ρητά. Το Fetch standard εξαιρεί τον `Authorization` από το `*`, ανεξάρτητα από το credentials mode. Κάποιοι browsers δέχονται πάντως το wildcard γι' αυτόν. Για ένα request JSON που κουβαλά token, η απάντηση του preflight χρειάζεται:
+Ένα token που βάζεις μόνος σου σε ένα header `Authorization` είναι άλλο πράγμα. Το `credentials: "include"` δεν το επισυνάπτει. Το επισυνάπτει ο κώδικάς σου. Επειδή το `Authorization` προκαλεί preflight, το API πρέπει να το επιτρέψει στο `Access-Control-Allow-Headers`. Το `Authorization` πρέπει να αναφέρεται ρητά. Το Fetch standard εξαιρεί το `Authorization` από το `*`, ανεξάρτητα από το credentials mode. Κάποιοι browsers δέχονται πάντως το wildcard γι' αυτό. Για ένα request JSON που κουβαλά token, η απάντηση του preflight χρειάζεται:
 
 ```http
 Access-Control-Allow-Headers: Authorization, Content-Type
 ```
 
-### Ποιους headers της απάντησης μπορεί να διαβάσει η JavaScript; {#which-response-headers-can-javascript-read}
+### Ποια headers της απάντησης μπορεί να διαβάσει η JavaScript; {#which-response-headers-can-javascript-read}
 
-Ακόμα κι όταν το CORS επιτρέπει την απάντηση, ο κώδικάς σου μπορεί από προεπιλογή να διαβάσει μόνο μια μικρή λίστα από headers της απάντησης, όπως ο `Content-Type` και ο `Content-Length`. Αν το API στέλνει δικό του header, για παράδειγμα έναν cursor για την επόμενη σελίδα εργασιών, πρέπει να δηλώσει ότι η JavaScript μπορεί να τον διαβάσει:
+Ακόμα κι όταν το CORS επιτρέπει την απάντηση, ο κώδικάς σου μπορεί από προεπιλογή να διαβάσει μόνο μια μικρή λίστα από headers της απάντησης, όπως το `Content-Type` και το `Content-Length`. Αν το API στέλνει δικό του header, για παράδειγμα έναν cursor για την επόμενη σελίδα εργασιών, πρέπει να δηλώσει ότι η JavaScript μπορεί να το διαβάσει:
 
 ```http
 Access-Control-Expose-Headers: X-Next-Cursor
@@ -539,19 +539,19 @@ X-Next-Cursor: page-2
 const nextCursor = response.headers.get("X-Next-Cursor");
 ```
 
-Ο `Set-Cookie` δεν διαβάζεται ποτέ από τη JavaScript, ακόμα κι αν το API τον αναφέρει. Ο browser χειρίζεται μόνος του τα cookies.
+Το `Set-Cookie` δεν διαβάζεται ποτέ από τη JavaScript, ακόμα κι αν το API το αναφέρει. Ο browser χειρίζεται μόνος του τα cookies.
 
 ### Γιατί το no-cors δεν βοηθά {#why-no-cors-doesnt-help}
 
 Το `mode: "no-cors"` ακούγεται σαν τρόπος να απενεργοποιήσεις το CORS, αλλά κάνει το αντίθετο. Περιορίζει τι μπορεί να περιέχει το request. Επιστρέφει επίσης μια **opaque** απάντηση, που έχει:
 
 - status `0`
-- κανέναν header που διαβάζεται
+- κανένα header που διαβάζεται
 - κανένα body που διαβάζεται
 
 Για μια κλήση σε API που χρειάζεται JSON, το `no-cors` είναι άχρηστο.
 
-Οι πραγματικές διορθώσεις είναι να ρυθμίσεις τους headers του CORS στο API, ή να κάνεις το request same-origin βάζοντας στο δικό σου origin έναν proxy που προωθεί στο API. Ο dev server της Angular είναι ένα συνηθισμένο παράδειγμα τέτοιου proxy. Για να τον χρησιμοποιήσεις, κάνε την επιλογή `proxyConfig` του target `serve` στο `angular.json` να δείχνει σε ένα αρχείο όπως το `src/proxy.conf.json`. Με ένα αρχείο σαν αυτό, ο dev server προωθεί τα requests για το `/api`:
+Οι πραγματικές διορθώσεις είναι να ρυθμίσεις τα headers του CORS στο API, ή να κάνεις το request same-origin βάζοντας στο δικό σου origin έναν proxy που προωθεί στο API. Ο dev server της Angular είναι ένα συνηθισμένο παράδειγμα τέτοιου proxy. Για να τον χρησιμοποιήσεις, κάνε την επιλογή `proxyConfig` του target `serve` στο `angular.json` να δείχνει σε ένα αρχείο όπως το `src/proxy.conf.json`. Με ένα αρχείο σαν αυτό, ο dev server προωθεί τα requests για το `/api`:
 
 ```json
 {
@@ -562,7 +562,7 @@ const nextCursor = response.headers.get("X-Next-Cursor");
 }
 ```
 
-Τότε το task board καλεί το `/api/tasks` στο δικό του origin, το `http://localhost:4200`. Ο dev server περνά το request στο `http://localhost:3000`. Ο browser μιλά πάντα με ένα μόνο origin, οπότε το CORS δεν εμφανίζεται ποτέ. Αυτό καλύπτει μόνο την ανάπτυξη. Σε production, ένας server ή ένας proxy στο ίδιο origin πρέπει να κάνει την ίδια δουλειά, αλλιώς το API χρειάζεται πραγματικούς headers του CORS.
+Τότε το task board καλεί το `/api/tasks` στο δικό του origin, το `http://localhost:4200`. Ο dev server περνά το request στο `http://localhost:3000`. Ο browser μιλά πάντα με ένα μόνο origin, οπότε το CORS δεν εμφανίζεται ποτέ. Αυτό καλύπτει μόνο την ανάπτυξη. Σε production, ένας server ή ένας proxy στο ίδιο origin πρέπει να κάνει την ίδια δουλειά, αλλιώς το API χρειάζεται πραγματικά headers του CORS.
 
 ## Μια λίστα για debugging {#a-debugging-checklist}
 
@@ -576,13 +576,13 @@ const nextCursor = response.headers.get("X-Next-Cursor");
    - αν το request ακυρώθηκε
 
    Μια cache ή ένας service worker μπορεί επίσης να απαντήσει χωρίς να αγγίξει το δίκτυο.
-2. **Υπήρξε preflight, και πέρασε;** *(Αποτυχία 3.)* Αν το request OPTIONS απέτυχε, διόρθωσε πρώτα το status της απάντησης και τους headers με τους οποίους το API επιτρέπει το request. Το POST δεν έγινε ποτέ.
+2. **Υπήρξε preflight, και πέρασε;** *(Αποτυχία 3.)* Αν το request OPTIONS απέτυχε, διόρθωσε πρώτα το status της απάντησης και τα headers με τα οποία το API επιτρέπει το request. Το POST δεν έγινε ποτέ.
 3. **Έφτασε το πραγματικό request στον server;** Έλεγξε τα logs του server. Ένα σφάλμα CORS δεν αποδεικνύει ότι ο server δεν έκανε τίποτα.
 4. **Ποιο ήταν το status;** *(Αποτυχία 2: status σφάλματος.)* Το `fetch` κάνει resolve για `4xx` και `5xx`, οπότε κοίτα το `response.status`.
 5. **Μπορούσε ο κώδικάς σου να διαβάσει την απάντηση;** *(Αποτυχία 3: CORS.)* Σύγκρινε:
    - το origin
    - το credentials mode
-   - τους headers `Access-Control-*`, και στις απαντήσεις σφάλματος
+   - τα headers `Access-Control-*`, και στις απαντήσεις σφάλματος
 6. **Ήταν το body αυτό που περίμενε ο κώδικας που το διαβάζει;** *(Αποτυχία 4: ανάλυση.)* Ψάξε για:
    - κενό body
    - μια σελίδα σφάλματος σε HTML
@@ -595,7 +595,7 @@ const nextCursor = response.headers.get("X-Next-Cursor");
 
    Ένα αργό request δεν σημαίνει αυτόματα αργή JavaScript. Μια γρήγορη απάντηση δεν σημαίνει ότι το UI τη χειρίστηκε γρήγορα.
 
-Αν το curl πετυχαίνει ενώ ο browser αποτυγχάνει, έμαθες ότι ο server δουλεύει, όχι ότι οι headers του CORS είναι σωστοί. Το curl δεν εφαρμόζει το CORS ούτε τους κανόνες του browser για τα cookies.
+Αν το curl πετυχαίνει ενώ ο browser αποτυγχάνει, έμαθες ότι ο server δουλεύει, όχι ότι τα headers του CORS είναι σωστά. Το curl δεν εφαρμόζει το CORS ούτε τους κανόνες του browser για τα cookies.
 
 Έτσι, όταν το Save αποτυγχάνει, το «το request απέτυχε» παύει να είναι όλη η ιστορία:
 

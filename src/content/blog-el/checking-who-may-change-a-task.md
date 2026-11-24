@@ -63,7 +63,7 @@ POST /tasks/1/complete    Authorization: Bearer <Grace's token>
 - Το group `/tasks` απαιτεί συνδεδεμένο χρήστη.
 - Το `POST /tasks` απαιτεί την policy `editor`.
 
-Το [άρθρο για την οργάνωση σε layers και σε slices](/dump/blog/layered-and-sliced-code-organization/) και το [άρθρο για τα endpoints](/dump/blog/resource-style-and-action-style-endpoints/) συγκρίνουν τη δομή του και το στυλ των endpoints του με τις εναλλακτικές. Η ολοκλήρωση μιας εργασίας στέλνει ακόμα email στον υπεύθυνο μέσω του mail service από το [άρθρο για τα idempotency keys](/dump/blog/idempotency-keys-and-repeated-requests/).
+Το [άρθρο για την οργάνωση σε layers και σε slices](/dump/blog/layered-and-sliced-code-organization/) και το [άρθρο για τα endpoints](/dump/blog/resource-style-and-action-style-endpoints/) συγκρίνουν τη δομή του και το στυλ των endpoints του με τις εναλλακτικές. Η ολοκλήρωση μιας εργασίας στέλνει ακόμα email στον assignee μέσω του mail service από το [άρθρο για τα idempotency keys](/dump/blog/idempotency-keys-and-repeated-requests/).
 
 Δύο αλλαγές στο setup. Στο `keycloak/taskboard-realm.json`, η Ada και η Grace παίρνουν σταθερά IDs, ώστε να μπορεί να αναφέρεται σε αυτές η SQL αργότερα στο άρθρο:
 
@@ -100,9 +100,9 @@ UPDATE tasks SET title = 'Check the search filters', status = 0, assignee_id = 1
 |---|---|
 | Ανάγνωση και αναζήτηση εργασιών | όποιος είναι συνδεδεμένος |
 | Δημιουργία ή επεξεργασία εργασίας (`POST /tasks`, `PUT`, `PATCH`) | οι editors |
-| Έναρξη ή ολοκλήρωση εργασίας | ο υπεύθυνος της εργασίας, ή οποιοσδήποτε editor |
+| Έναρξη ή ολοκλήρωση εργασίας | ο assignee της εργασίας, ή οποιοσδήποτε editor |
 
-Άρα μια εργασία χωρίς υπεύθυνο μπορεί να ξεκινήσει ή να ολοκληρωθεί μόνο από έναν editor.
+Άρα μια εργασία χωρίς assignee μπορεί να ξεκινήσει ή να ολοκληρωθεί μόνο από έναν editor.
 
 Οι γραμμές του πίνακα απαντούν σε δύο διαφορετικά είδη ερώτησης. Το «Μπορεί αυτός ο χρήστης να επεξεργάζεται εργασίες;» εξαρτάται μόνο από το ποιος καλεί. Το token το απαντά: το token της Ada έχει τον ρόλο `editor` και της Grace όχι. Το «Μπορεί αυτός ο χρήστης να ολοκληρώσει την εργασία 1;» εξαρτάται και από την εργασία: ποια είναι και σε ποιον έχει ανατεθεί. Το token δεν μπορεί να το απαντήσει αυτό, γιατί δεν λέει τίποτα για εργασίες.
 
@@ -126,7 +126,7 @@ tasks.MapPatch("/{id:int}", Patch).RequireAuthorization("editor");
 
 Το ASP.NET Core έχει επίσης μια ρύθμιση για τα ξεχασμένα endpoints, τη **fallback policy**. Η τεκμηρίωση της Microsoft για τις policies εξηγεί πότε εφαρμόζεται: «Η fallback policy, όχι η default policy, εφαρμόζεται στα endpoints που δεν ορίζουν metadata για authorization». Αυτό το κενό όμως δεν θα το είχε πιάσει. Το `PUT` κληρονομεί το `RequireAuthorization()` του group, οπότε ήδη απαιτούσε συνδεδεμένο χρήστη, απλώς όχι editor. Και η fallback policy καλύπτει οτιδήποτε δεν έχει metadata. Με μια fallback policy που απαιτεί συνδεδεμένο χρήστη, το `/openapi/v1.json` απαντούσε `401` χωρίς token μέχρι να πάρει το `MapOpenApi()` ένα `.AllowAnonymous()`. Ένα άγνωστο path απαντούσε `401` αντί για `404`. Γι' αυτό το task board κρατά το `RequireAuthorization()` του στο route group.
 
-Μένει ο κανόνας για την έναρξη και την ολοκλήρωση. Το αν μια policy μπορεί να εκφράσει το «ο υπεύθυνος της εργασίας» εξαρτάται από το τι μπορεί να δει μια policy όταν τρέχει.
+Μένει ο κανόνας για την έναρξη και την ολοκλήρωση. Το αν μια policy μπορεί να εκφράσει το «ο assignee της εργασίας» εξαρτάται από το τι μπορεί να δει μια policy όταν τρέχει.
 
 ## Τι μπορεί να δει μια policy {#what-a-policy-can-see}
 
@@ -142,21 +142,21 @@ tasks.MapPost("/{id:int}/complete", Handle).RequireAuthorization("editor");
 Grace  POST /tasks/2/complete    403   (task 2 is Grace's)
 ```
 
-Το log λέει γιατί: `RolesAuthorizationRequirement:User.IsInRole must be true for one of the following roles: (editor)`. Ο κανόνας χρειάζεται το «ή ο υπεύθυνος». Τίποτα σε έναν ρόλο δεν ξέρει ποιανού είναι αυτή η εργασία.
+Το log λέει γιατί: `RolesAuthorizationRequirement:User.IsInRole must be true for one of the following roles: (editor)`. Ο κανόνας χρειάζεται το «ή ο assignee». Τίποτα σε έναν ρόλο δεν ξέρει ποιανού είναι αυτή η εργασία.
 
 Ούτε ένας δικός σου handler μπορεί να το μάθει, εξαιτίας του πότε τρέχει. Το middleware του authorization τρέχει τις policies του endpoint αφού το routing επιλέξει το endpoint και πριν τρέξει ο handler του endpoint, όπως περιγράφει το [άρθρο για το pipeline των requests](/dump/blog/aspnet-core-request-pipeline/#routing-picks-an-endpoint-and-a-later-step-runs-it). Σε εκείνο το σημείο τίποτα δεν έχει φορτώσει την εργασία. Η σελίδα της Microsoft για το resource-based authorization λέει το ίδιο για το attribute `[Authorize]`: «Η αποτίμηση των attributes γίνεται πριν από το data binding και πριν από την εκτέλεση οποιασδήποτε μεθόδου που φορτώνει έναν πόρο».
 
-Εκτός από τον χρήστη, ένας handler λαμβάνει ένα **resource**, το πράγμα στο οποίο γίνεται η πρόσβαση. Για την policy ενός endpoint, το middleware περνά ως resource το `HttpContext` του request. Ένας handler μπορεί να δηλώσει τον τύπο του resource που ελέγχει. Ένας handler δηλωμένος ως `AuthorizationHandler<ChangeTaskRequirement, TaskAssignee>` ελέγχει ένα requirement με όνομα `ChangeTaskRequirement`. Το ASP.NET Core καλεί αυτόν τον handler μόνο όταν το resource είναι ένα `TaskAssignee`, ένα μικρό record που κρατά τον υπεύθυνο μιας εργασίας. Στην policy ενός endpoint, το resource δεν είναι ποτέ `TaskAssignee`. Με έναν τέτοιο handler σε μια policy στο `complete`, η Grace πήρε `403` στη δική της εργασία. Ο handler δεν έτρεξε ποτέ, και τίποτα δεν προειδοποίησε γι' αυτό.
+Εκτός από τον χρήστη, ένας handler λαμβάνει ένα **resource**, το πράγμα στο οποίο γίνεται η πρόσβαση. Για την policy ενός endpoint, το middleware περνά ως resource το `HttpContext` του request. Ένας handler μπορεί να δηλώσει τον τύπο του resource που ελέγχει. Ένας handler δηλωμένος ως `AuthorizationHandler<ChangeTaskRequirement, TaskAssignee>` ελέγχει ένα requirement με όνομα `ChangeTaskRequirement`. Το ASP.NET Core καλεί αυτόν τον handler μόνο όταν το resource είναι ένα `TaskAssignee`, ένα μικρό record που κρατά τον assignee μιας εργασίας. Στην policy ενός endpoint, το resource δεν είναι ποτέ `TaskAssignee`. Με έναν τέτοιο handler σε μια policy στο `complete`, η Grace πήρε `403` στη δική της εργασία. Ο handler δεν έτρεξε ποτέ, και τίποτα δεν προειδοποίησε γι' αυτό.
 
 Ένας handler μπορεί αντί γι' αυτό να διαβάσει το ID της εργασίας από το route και να φορτώσει ο ίδιος την εργασία. Αυτό δουλεύει για εργασίες που υπάρχουν. Ένας τέτοιος handler όμως απαντά `403` για μια εργασία που δεν υπάρχει, γιατί το endpoint, που θα απαντούσε `404`, δεν τρέχει ποτέ. Και επειδή ο handler χρησιμοποιεί το `TaskBoardDb`, πρέπει να γίνει register ως scoped. Όταν έγινε register ως singleton, ένας handler, και άρα ένα `DbContext`, εξυπηρέτησε 40 ταυτόχρονα requests. Από αυτά, τα 39 απέτυχαν με `500`. Στο `Development`, το scope validation αρνήθηκε να ξεκινήσει την εφαρμογή, όπως εξηγεί το [άρθρο για το dependency injection](/dump/blog/aspnet-core-dependency-injection/#captive-dependencies-and-scope-validation).
 
-Άρα ο έλεγχος ανά εργασία ανήκει στο endpoint, που έχει το ID της εργασίας και φορτώνει ούτως ή άλλως τη γραμμή της. Το endpoint πρέπει να συγκρίνει τον υπεύθυνο της εργασίας με τον καλούντα. Η εργασία όμως αποθηκεύει το `assignee_id`, ένα ID από τον πίνακα `users`. Το token έχει το `sub`, το ID του Keycloak. Για να τα συγκρίνει, το task board χρειάζεται μια σύνδεση ανάμεσα σε μια γραμμή του `users` και στο `sub` ενός token.
+Άρα ο έλεγχος ανά εργασία ανήκει στο endpoint, που έχει το ID της εργασίας και φορτώνει ούτως ή άλλως τη γραμμή της. Το endpoint πρέπει να συγκρίνει τον assignee της εργασίας με τον καλούντα. Η εργασία όμως αποθηκεύει το `assignee_id`, ένα ID από τον πίνακα `users`. Το token έχει το `sub`, το ID του Keycloak. Για να τα συγκρίνει, το task board χρειάζεται μια σύνδεση ανάμεσα σε μια γραμμή του `users` και στο `sub` ενός token.
 
 ## Ποια γραμμή του users είναι ο καλών {#which-users-row-is-the-caller}
 
 Το token της Grace λέει `"sub": "8a0e6f0e-4b8e-4c55-9f4a-2d3c1b7a0002"`. Στον πίνακα `users` είναι η `1002`. Τίποτα δεν συνδέει ακόμα τα δύο.
 
-Άλλα claims μοιάζουν ότι θα μπορούσαν. Το token έχει `email`, και ο `users` έχει στήλη `email`. Το OpenID Connect όμως, το πρωτόκολλο με το οποίο εκδίδει το Keycloak αυτά τα tokens, το αποκλείει: «the claimed email address for a given End-User MAY change over time. Therefore, other Claims such as email, phone_number, preferred_username, and name MUST NOT be used as unique identifiers for the End-User». Στο Keycloak, οι χρήστες μπορούν από προεπιλογή να αλλάζουν το δικό τους email. Η Grace άλλαξε το δικό της σε `user876@example.com` μέσω του account API του Keycloak, αυτού που χρησιμοποιεί η σελίδα του λογαριασμού. Το επόμενο token της το είχε, με `"email_verified": false`. Ένα build που έβρισκε τον υπεύθυνο με βάση το email την άφησε τότε να ολοκληρώσει την εργασία του χρήστη 876 με `204`.
+Άλλα claims μοιάζουν ότι θα μπορούσαν. Το token έχει `email`, και ο `users` έχει στήλη `email`. Το OpenID Connect όμως, το πρωτόκολλο με το οποίο εκδίδει το Keycloak αυτά τα tokens, το αποκλείει: «the claimed email address for a given End-User MAY change over time. Therefore, other Claims such as email, phone_number, preferred_username, and name MUST NOT be used as unique identifiers for the End-User». Στο Keycloak, οι χρήστες μπορούν από προεπιλογή να αλλάζουν το δικό τους email. Η Grace άλλαξε το δικό της σε `user876@example.com` μέσω του account API του Keycloak, αυτού που χρησιμοποιεί η σελίδα του λογαριασμού. Το επόμενο token της το είχε, με `"email_verified": false`. Ένα build που έβρισκε τον assignee με βάση το email την άφησε τότε να ολοκληρώσει την εργασία του χρήστη 876 με `204`.
 
 Ένα δικό σου claim που μεταφέρει το ID του `users` είναι η άλλη δελεαστική συντόμευση. Το Keycloak αγνοεί τα attributes χρήστη που δεν δηλώνει το user profile του. Όταν ορίστηκε ένα τέτοιο μέσω του admin API, η απάντηση ήταν `204` και δεν αποθηκεύτηκε τίποτα. Με το attribute δηλωμένο ως επεξεργάσιμο από τους χρήστες, η Grace όρισε το δικό της σε `1001`. Το επόμενο token της έλεγε `1001`. Αν το attribute είναι δηλωμένο ως επεξεργάσιμο μόνο από admins, είναι ασφαλές. Κάποιος όμως πρέπει να το ορίσει στο Keycloak για κάθε χρήστη.
 
@@ -196,8 +196,8 @@ UPDATE users SET keycloak_id = '8a0e6f0e-4b8e-4c55-9f4a-2d3c1b7a0002' WHERE emai
 
 Η πιο άμεση εκδοχή δουλεύει σε τρία βήματα:
 
-1. Φορτώνει τον υπεύθυνο.
-2. Συγκρίνει τον υπεύθυνο με τον καλούντα.
+1. Φορτώνει τον assignee.
+2. Συγκρίνει τον assignee με τον καλούντα.
 3. Μόνο μετά αλλάζει την εργασία.
 
 Στο `CompleteTask.cs`:
@@ -227,7 +227,7 @@ public static async Task<Results<NoContent, NotFound, ForbidHttpResult>> Handle(
 Τι να προσέξεις:
 
 - Μια παράμετρος `ClaimsPrincipal` παίρνει τον χρήστη του request, τον ίδιο που βλέπουν οι policies.
-- Το query διαβάζει μία στήλη, το ID του υπευθύνου στο Keycloak, μέσω ενός join: `SELECT u.keycloak_id FROM tasks AS t LEFT JOIN users AS u ON t.assignee_id = u.id WHERE t.id = @id`. Μια εργασία χωρίς υπεύθυνο δίνει `null`.
+- Το query διαβάζει μία στήλη, το ID του assignee στο Keycloak, μέσω ενός join: `SELECT u.keycloak_id FROM tasks AS t LEFT JOIN users AS u ON t.assignee_id = u.id WHERE t.id = @id`. Μια εργασία χωρίς assignee δίνει `null`.
 - Το `TypedResults.Forbid()` ζητά από το JwtBearer να απαντήσει `403`, την ίδια άδεια απάντηση που παίρνει μια policy που αποτυγχάνει. Ο τύπος του, `ForbidHttpResult`, μπαίνει στη λίστα `Results<…>`.
 - Το `StartTask` παίρνει τον ίδιο έλεγχο.
 
@@ -238,13 +238,13 @@ public static async Task<Results<NoContent, NotFound, ForbidHttpResult>> Handle(
 | Η Grace ολοκληρώνει την εργασία 1 της Ada | `403` |
 | Η Grace ολοκληρώνει τη δική της εργασία 2 | `204` |
 | Η Grace ξεκινά μια εργασία που έχει ανατεθεί στον χρήστη 876 | `403` |
-| Η Grace ξεκινά μια εργασία χωρίς υπεύθυνο | `403` |
+| Η Grace ξεκινά μια εργασία χωρίς assignee | `403` |
 | Η Ada (editor) ξεκινά την εργασία που έχει ανατεθεί στον χρήστη 876 | `204` |
 | Οποιοσδήποτε ολοκληρώνει την εργασία 99999999 | `404` |
 
 ### Ένα token χωρίς sub {#a-token-without-sub}
 
-Η σύγκριση υποθέτει ότι το token έχει `sub`. Το JwtBearer δεν το απαιτεί. Το Keycloak αφήνει έξω το `sub` αν ένας client χάσει το scope `basic`. Τότε το `FindFirstValue("sub")` είναι `null`. Στη C#, το `null == null` είναι `true`, οπότε η σύγκριση ταιριάζει με κάθε εργασία της οποίας ο υπεύθυνος δεν έχει `keycloak_id`, και με κάθε εργασία χωρίς υπεύθυνο. Όταν αφαιρέθηκε το `basic` από το `taskboard-cli`, το token της Grace δεν είχε `sub`. Η Grace ολοκλήρωσε την εργασία του χρήστη 876 και ξεκίνησε μια εργασία χωρίς υπεύθυνο, και τα δύο με `204`.
+Η σύγκριση υποθέτει ότι το token έχει `sub`. Το JwtBearer δεν το απαιτεί. Το Keycloak αφήνει έξω το `sub` αν ένας client χάσει το scope `basic`. Τότε το `FindFirstValue("sub")` είναι `null`. Στη C#, το `null == null` είναι `true`, οπότε η σύγκριση ταιριάζει με κάθε εργασία της οποίας ο assignee δεν έχει `keycloak_id`, και με κάθε εργασία χωρίς assignee. Όταν αφαιρέθηκε το `basic` από το `taskboard-cli`, το token της Grace δεν είχε `sub`. Η Grace ολοκλήρωσε την εργασία του χρήστη 876 και ξεκίνησε μια εργασία χωρίς assignee, και τα δύο με `204`.
 
 Απαίτησε το claim στη **default policy**, αυτή που χρησιμοποιεί το `RequireAuthorization()` χωρίς όνομα, στο `Program.cs`:
 
@@ -338,10 +338,10 @@ if (!allowed.Succeeded)
 
 Η εργασία 2 κατέληξε ολοκληρωμένη και ανατεθειμένη στον χρήστη 876. Το email πήγε στο `user876@example.com`. Βήμα βήμα:
 
-1. Το `SELECT` της Grace διαβάζει την τελευταία committed εκδοχή της γραμμής, όπου εκείνη είναι ακόμα η υπεύθυνη, οπότε ο έλεγχος περνά.
+1. Το `SELECT` της Grace διαβάζει την τελευταία committed εκδοχή της γραμμής, όπου εκείνη είναι ακόμα η assignee, οπότε ο έλεγχος περνά.
 2. Το `UPDATE` της φτάνει στη γραμμή και περιμένει, γιατί η uncommitted ενημέρωση του editor κρατά το lock της γραμμής.
 3. Όταν ο editor κάνει commit, η PostgreSQL παίρνει τη νέα εκδοχή της γραμμής και ελέγχει ξανά το `WHERE` του `UPDATE`. Η τεκμηρίωση της PostgreSQL το περιγράφει: «Η συνθήκη αναζήτησης της εντολής (η συνθήκη WHERE) ελέγχεται ξανά, για να φανεί αν η ενημερωμένη εκδοχή της γραμμής ταιριάζει ακόμα με τη συνθήκη αναζήτησης».
-4. Αυτό το `WHERE` είναι `id = 2 AND status <> 2`. Ταιριάζει ακόμα, οπότε η εργασία ολοκληρώνεται. Το email πηγαίνει σε όποιον είναι υπεύθυνος τώρα.
+4. Αυτό το `WHERE` είναι `id = 2 AND status <> 2`. Ταιριάζει ακόμα, οπότε η εργασία ολοκληρώνεται. Το email πηγαίνει σε όποιον είναι assignee τώρα.
 
 Η εκδοχή με το `IAuthorizationService` έκανε το ίδιο: `204`, και το email στον χρήστη 876. Χωρίς το `psql` να κρατά το lock, το παράθυρο είναι τα λίγα χιλιοστά του δευτερολέπτου ανάμεσα στα δύο statements. Αυτό κάνει το race σπάνιο, όχι αδύνατο.
 
@@ -379,7 +379,7 @@ WHERE t.id = @id AND t.status <> 2 AND t.assignee_id = @callerId
 
 ### Γιατί callerId != null {#why-callerid--null}
 
-Ο έλεγχος μοιάζει περιττός, αλλά δεν είναι. Ένας χρήστης που μπορεί να συνδεθεί στο Keycloak αλλά δεν έχει γραμμή στο `users` παίρνει `callerId == null`. Στη C#, το `t.AssigneeId == callerId` είναι τότε true για μια εργασία χωρίς υπεύθυνο. Το EF Core κρατά στην SQL το νόημα της C#. Δεν στέλνει `assignee_id = NULL`, που όπως έδειξε το [άρθρο για την SQL](/dump/blog/sql-indexes-and-parameters/#tables-rows-and-the-first-queries) δεν είναι ποτέ αληθές. Στέλνει `t.assignee_id IS NULL`. Χωρίς τον έλεγχο, ένας χρήστης του Keycloak που δημιουργήθηκε χωρίς γραμμή στο `users` ξεκίνησε μια εργασία χωρίς υπεύθυνο με `204`. Το log έδειξε `WHERE t.id = $2 AND t.status = 0 AND t.assignee_id IS NULL`. Υπάρχουν 99.825 εργασίες χωρίς υπεύθυνο. Με τον έλεγχο, αυτός ο χρήστης παίρνει `403`.
+Ο έλεγχος μοιάζει περιττός, αλλά δεν είναι. Ένας χρήστης που μπορεί να συνδεθεί στο Keycloak αλλά δεν έχει γραμμή στο `users` παίρνει `callerId == null`. Στη C#, το `t.AssigneeId == callerId` είναι τότε true για μια εργασία χωρίς assignee. Το EF Core κρατά στην SQL το νόημα της C#. Δεν στέλνει `assignee_id = NULL`, που όπως έδειξε το [άρθρο για την SQL](/dump/blog/sql-indexes-and-parameters/#tables-rows-and-the-first-queries) δεν είναι ποτέ αληθές. Στέλνει `t.assignee_id IS NULL`. Χωρίς τον έλεγχο, ένας χρήστης του Keycloak που δημιουργήθηκε χωρίς γραμμή στο `users` ξεκίνησε μια εργασία χωρίς assignee με `204`. Το log έδειξε `WHERE t.id = $2 AND t.status = 0 AND t.assignee_id IS NULL`. Υπάρχουν 99.825 εργασίες χωρίς assignee. Με τον έλεγχο, αυτός ο χρήστης παίρνει `403`.
 
 ### Γιατί όχι σύγκριση μέσω του navigation {#why-not-compare-through-the-navigation}
 
@@ -602,7 +602,7 @@ public class TaskRulesTests(TaskBoardApp app, TestDatabase database) : IClassFix
 
 Τα έξι tests καλύπτουν:
 
-- τον υπεύθυνο
+- τον assignee
 - κάποιον άλλο
 - έναν editor
 - μια εργασία που δεν υπάρχει
@@ -625,7 +625,7 @@ readonly ClaimsPrincipal editor = new(new ClaimsIdentity([new Claim("sub", Guid.
 
 ## Έλεγξε την κατανόησή σου {#check-your-understanding}
 
-1. **Γιατί η policy `editor` στο `complete` δεν μπορεί να εκφράσει το «ο υπεύθυνος ή οποιοσδήποτε editor»;** Η policy τρέχει πριν το endpoint φορτώσει οτιδήποτε, με το request ως resource, και ένας ρόλος δεν λέει τίποτα για το σε ποιον έχει ανατεθεί μια εργασία. Η απαίτηση για `editor` εκεί κλείδωσε επίσης την Grace έξω από τη δική της εργασία.
+1. **Γιατί η policy `editor` στο `complete` δεν μπορεί να εκφράσει το «ο assignee ή οποιοσδήποτε editor»;** Η policy τρέχει πριν το endpoint φορτώσει οτιδήποτε, με το request ως resource, και ένας ρόλος δεν λέει τίποτα για το σε ποιον έχει ανατεθεί μια εργασία. Η απαίτηση για `editor` εκεί κλείδωσε επίσης την Grace έξω από τη δική της εργασία.
 2. **Γιατί το task board αποθηκεύει το `sub` του Keycloak αντί να αντιστοιχίζει τους χρήστες με βάση το email;** Το email μπορεί να αλλάξει, και στο Keycloak οι χρήστες μπορούν να αλλάξουν το δικό τους. Η Grace άλλαξε το δικό της στη διεύθυνση άλλου χρήστη και ολοκλήρωσε την εργασία εκείνου του χρήστη. Το `sub`, μαζί με τον issuer, είναι το αναγνωριστικό που εγγυάται το OpenID Connect.
 3. **Η εκδοχή που φορτώνει και μετά ελέγχει απάντησε σωστά σε κάθε request του πίνακα. Τι πάει στραβά, και γιατί το διορθώνει η μεταφορά του κανόνα μέσα στο `UPDATE`;** Ένας editor μπορεί να αναθέσει ξανά την εργασία ανάμεσα στον έλεγχο και στο `UPDATE`. Η PostgreSQL ελέγχει ξανά μόνο το `WHERE` του `UPDATE` πάνω στη νέα εκδοχή της γραμμής. Άρα ο κανόνας πρέπει να είναι μέσα σε εκείνο το `WHERE` και να συγκρίνει μια στήλη της ίδιας της γραμμής της εργασίας.
 4. **Πότε θα ήταν το `404` καλύτερη απάντηση από το `403` για την εργασία κάποιου άλλου;** Όταν ο καλών δεν μπορεί ούτε να διαβάσει την εργασία. Τότε το `403` θα επιβεβαίωνε ότι η εργασία υπάρχει, και το RFC 9110 επιτρέπει το `404` για να το κρύψει αυτό.

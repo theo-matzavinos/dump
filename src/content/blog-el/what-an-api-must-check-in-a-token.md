@@ -22,7 +22,7 @@ POST /tasks/1/start    Authorization: Bearer <the Reports app's token>
 
 Η εργασία 1 πέρασε στο «In progress». Το Keycloak υπέγραψε εκείνο το token. Το API έλεγξε την υπογραφή. Μια υπογραφή όμως δείχνει μόνο ποιος έφτιαξε ένα token και ότι τίποτα μέσα του δεν άλλαξε. Δεν δείχνει αν το token προοριζόταν για αυτό το API. Αυτό το κοιτά ο έλεγχος του audience, αυτός που απενεργοποίησε κάποιος. Ελέγχει ότι το πεδίο audience του token, το `aud`, περιέχει το `taskboard-api`, το όνομα αυτού του API.
 
-Θα χρειαστείς [το άρθρο για το HTTP](/dump/blog/http-from-tcp-to-fetch/) για τους headers, τα status codes και τα cookies, και [το άρθρο για το Docker](/dump/blog/docker-behind-the-scenes/) για να τρέξεις ένα container.
+Θα χρειαστείς [το άρθρο για το HTTP](/dump/blog/http-from-tcp-to-fetch/) για τα headers, τα status codes και τα cookies, και [το άρθρο για το Docker](/dump/blog/docker-behind-the-scenes/) για να τρέξεις ένα container.
 
 ## Περιεχόμενα {#contents}
 
@@ -63,7 +63,7 @@ POST /tasks/1/start    Authorization: Bearer <the Reports app's token>
 
 Το HTTP δεν θυμάται τίποτα ανάμεσα στα requests. Όταν κάποιος συνδέεται, ο server δεν μπορεί να σημαδέψει τη σύνδεση ως «της Ada». Γι' αυτό κάθε επόμενο request πρέπει να κουβαλά τη δική του απόδειξη για το ποιος το έστειλε. Υπάρχουν δύο συνηθισμένοι τρόποι να την κουβαλά.
 
-**Ένα session cookie.** Μετά τη σύνδεση, ο server απαντά με έναν header `Set-Cookie`. Ο browser αποθηκεύει το cookie και το επισυνάπτει μόνος του σε κάθε επόμενο request προς εκείνο το site. Ο κώδικας της σελίδας δεν το αγγίζει ποτέ. Ο cookie handler του ASP.NET Core, με τις προεπιλογές του, στέλνει:
+**Ένα session cookie.** Μετά τη σύνδεση, ο server απαντά με ένα header `Set-Cookie`. Ο browser αποθηκεύει το cookie και το επισυνάπτει μόνος του σε κάθε επόμενο request προς εκείνο το site. Ο κώδικας της σελίδας δεν το αγγίζει ποτέ. Ο cookie handler του ASP.NET Core, με τις προεπιλογές του, στέλνει:
 
 ```text
 Set-Cookie: .AspNetCore.Cookies=CfDJ8…; path=/; samesite=lax; httponly
@@ -74,13 +74,13 @@ Set-Cookie: .AspNetCore.Cookies=CfDJ8…; path=/; samesite=lax; httponly
 - Το `httponly` κρύβει το cookie από τη JavaScript, οπότε κανένα script στη σελίδα δεν μπορεί να διαβάσει την τιμή του.
 - Το `samesite=lax` λέει στον browser να μην το επισυνάπτει σε requests `fetch` που ξεκινά μια σελίδα από άλλο site, όπως [εξηγεί το άρθρο για το HTTP](/dump/blog/http-from-tcp-to-fetch/#credentials-and-exposed-headers).
 
-**Ένα bearer token.** Η εφαρμογή λαμβάνει το token ως string και το επισυνάπτει η ίδια, σε έναν header, σε κάθε request:
+**Ένα bearer token.** Η εφαρμογή λαμβάνει το token ως string και το επισυνάπτει η ίδια, σε ένα header, σε κάθε request:
 
 ```text
 Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6...
 ```
 
-Το «Bearer» σημαίνει ότι όποιος κρατά το token μπορεί να το χρησιμοποιήσει, όπως όποιος κρατά ένα εισιτήριο μπαίνει μέσα. Ο browser δεν προσθέτει ποτέ μόνος του το token. Ο κώδικας της σελίδας διαβάζει το token από όπου το φυλάει και το βάζει στον header.
+Το «Bearer» σημαίνει ότι όποιος κρατά το token μπορεί να το χρησιμοποιήσει, όπως όποιος κρατά ένα εισιτήριο μπαίνει μέσα. Ο browser δεν προσθέτει ποτέ μόνος του το token. Ο κώδικας της σελίδας διαβάζει το token από όπου το φυλάει και το βάζει στο header.
 
 Οι δύο τρόποι αποτυγχάνουν διαφορετικά. Δύο επιθέσεις δείχνουν πώς:
 
@@ -101,7 +101,7 @@ Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6...
 
 Για ένα backend for frontend, το RFC 10017 λέει: «This architecture is strongly recommended for business applications, sensitive applications, and applications that handle personal data.» Για μια εφαρμογή του browser που λαμβάνει και αποθηκεύει η ίδια τα tokens, το RFC λέει: «This architecture is not recommended for business applications, sensitive applications, and applications that handle personal data.»
 
-Και στις δύο σχεδιάσεις το API λαμβάνει το ίδιο πράγμα: ένα request με ένα access token στον header `Authorization`. Αυτό το request το στέλνει είτε το backend for frontend είτε η εφαρμογή του browser. Όλα από εδώ και πέρα αφορούν το τι κάνει το API με αυτό, κάτι που δεν εξαρτάται από το ποιος το επισύναψε.
+Και στις δύο σχεδιάσεις το API λαμβάνει το ίδιο πράγμα: ένα request με ένα access token στο header `Authorization`. Αυτό το request το στέλνει είτε το backend for frontend είτε η εφαρμογή του browser. Όλα από εδώ και πέρα αφορούν το τι κάνει το API με αυτό, κάτι που δεν εξαρτάται από το ποιος το επισύναψε.
 
 ## Πώς παίρνεις ένα token από το Keycloak {#getting-a-token-from-keycloak}
 
@@ -230,7 +230,7 @@ curl -s http://localhost:8180/realms/taskboard/protocol/openid-connect/token \
 
 Η απάντηση είναι JSON με `"token_type":"Bearer"`, `"expires_in":300` και τρία tokens:
 
-- Το **access token** είναι για το API. Είναι αυτό που μπαίνει στον header `Authorization`.
+- Το **access token** είναι για το API. Είναι αυτό που μπαίνει στο header `Authorization`.
 - Το **ID token** λέει στην εφαρμογή ποιος συνδέθηκε. Είναι για την εφαρμογή, όχι για τα APIs.
 - Το **refresh token** φέρνει νέα tokens όταν λήγει το access token, μετά από πέντε λεπτά εδώ.
 
@@ -249,7 +249,7 @@ curl -s http://localhost:8180/realms/taskboard/protocol/openid-connect/token \
 
 ## Τι αποδεικνύει μια υπογραφή JWT {#what-a-jwt-signature-proves}
 
-Το access token είναι ένα **JWT**, ένα JSON Web Token: τρία μέρη κωδικοποιημένα σε base64url και χωρισμένα με τελείες. Το **base64url** είναι ένας τρόπος να γράφεις bytes χρησιμοποιώντας μόνο γράμματα, ψηφία, `-` και `_`, ώστε να είναι ασφαλή σε έναν header ή ένα URL. Δεν είναι κρυπτογράφηση: ο καθένας μπορεί να το αποκωδικοποιήσει. Τα δύο πρώτα μέρη του token της Ada αποκωδικοποιούνται σε έναν header:
+Το access token είναι ένα **JWT**, ένα JSON Web Token: τρία μέρη κωδικοποιημένα σε base64url και χωρισμένα με τελείες. Το **base64url** είναι ένας τρόπος να γράφεις bytes χρησιμοποιώντας μόνο γράμματα, ψηφία, `-` και `_`, ώστε να είναι ασφαλή σε ένα header ή ένα URL. Δεν είναι κρυπτογράφηση: ο καθένας μπορεί να το αποκωδικοποιήσει. Τα δύο πρώτα μέρη του token της Ada αποκωδικοποιούνται σε ένα header:
 
 ```json
 { "alg": "RS256", "typ": "JWT", "kid": "yh8QzCVFfirxVeQOvF_Qzh3SVtouvr5C9-GcCYRfQzU" }
@@ -277,7 +277,7 @@ curl -s http://localhost:8180/realms/taskboard/protocol/openid-connect/token \
 - Το `sub` είναι το ID του χρήστη στο Keycloak.
 - Το `azp` είναι ο client που ζήτησε το token.
 
-Το τρίτο μέρος είναι η **υπογραφή**. Το Keycloak υπογράφει τα δύο πρώτα μέρη με το ιδιωτικό κλειδί του realm του, ένα κλειδί που έχει μόνο το Keycloak. Ο καθένας μπορεί να ελέγξει την υπογραφή με το αντίστοιχο δημόσιο κλειδί, που το Keycloak δημοσιεύει. Μια έγκυρη υπογραφή αποδεικνύει δύο πράγματα: την έφτιαξε το κλειδί του realm, και τίποτα στον header ή στο payload δεν άλλαξε από τότε.
+Το τρίτο μέρος είναι η **υπογραφή**. Το Keycloak υπογράφει τα δύο πρώτα μέρη με το ιδιωτικό κλειδί του realm του, ένα κλειδί που έχει μόνο το Keycloak. Ο καθένας μπορεί να ελέγξει την υπογραφή με το αντίστοιχο δημόσιο κλειδί, που το Keycloak δημοσιεύει. Μια έγκυρη υπογραφή αποδεικνύει δύο πράγματα: την έφτιαξε το κλειδί του realm, και τίποτα στο header ή στο payload δεν άλλαξε από τότε.
 
 Άρα η αποκωδικοποίηση ενός token δεν αποδεικνύει τίποτα, αφού ο καθένας μπορεί να γράψει ένα payload και να το κωδικοποιήσει. Μόνο ο έλεγχος της υπογραφής αποδεικνύει κάτι. Μπορείς να δεις και τα δύο με το `openssl`, χρησιμοποιώντας ένα δικό σου κλειδί:
 
@@ -297,18 +297,18 @@ signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign key
 
 | Πλαστό token | Απάντηση |
 |---|---|
-| Ο header άλλαξε σε `"alg": "none"`, η υπογραφή αφαιρέθηκε | `401`, «The signature is invalid» |
+| Το header άλλαξε σε `"alg": "none"`, η υπογραφή αφαιρέθηκε | `401`, «The signature is invalid» |
 | Το payload αλλάχτηκε: προστέθηκε ο ρόλος `admin`, ο χρήστης άλλαξε σε `grace` | `401`, «The signature is invalid» |
 | Ξαναϋπογράφηκε με άλλο κλειδί, κρατώντας το `kid` του Keycloak | `401`, «The signature is invalid» |
 | `HS256`, με το δημόσιο κλειδί του realm ως κοινό μυστικό | `401`, «The signature is invalid» |
 | Ξαναϋπογράφηκε με άλλο κλειδί και νέο `kid` | `401`, «The signature key was not found» |
-| Άλλο κλειδί, ενσωματωμένο στον header | `401`, «The signature key was not found» |
+| Άλλο κλειδί, ενσωματωμένο στο header | `401`, «The signature key was not found» |
 
 Δες όμως τι δεν λέει η υπογραφή. Δεν λέει ότι το token προορίζεται για αυτό το API. Το token της εφαρμογής Reports στην αρχή υπογράφηκε με το ίδιο κλειδί του realm. Δεν λέει ότι το token ισχύει ακόμα, ούτε ποιο realm έπρεπε να το έχει εκδώσει. Αυτές οι απαντήσεις βρίσκονται στα claims. Το API πρέπει να τα ελέγξει.
 
 ## Ο μικρότερος έλεγχος που δουλεύει {#the-smallest-working-check}
 
-Ο JwtBearer handler του ASP.NET Core διαβάζει τον header `Authorization` και ελέγχει το token. Πρόσθεσε το package:
+Ο JwtBearer handler του ASP.NET Core διαβάζει το header `Authorization` και ελέγχει το token. Πρόσθεσε το package:
 
 ```bash
 dotnet add TaskBoard package Microsoft.AspNetCore.Authentication.JwtBearer --version 10.0.13
@@ -378,7 +378,7 @@ the Reports app's token     401   WWW-Authenticate: Bearer error="invalid_token"
 
 Τι να προσέξεις:
 
-- Ένα `401` πρέπει να συνοδεύεται από έναν header `WWW-Authenticate` που λέει τι είδους credentials θέλει το API. Χωρίς κανένα token, ο header λέει μόνο `Bearer`. Το RFC 6750 λέει ότι όταν ένα request «lacks any authentication information», ο server «SHOULD NOT include an error code or other error information».
+- Ένα `401` πρέπει να συνοδεύεται από ένα header `WWW-Authenticate` που λέει τι είδους credentials θέλει το API. Χωρίς κανένα token, το header λέει μόνο `Bearer`. Το RFC 6750 λέει ότι όταν ένα request «lacks any authentication information», ο server «SHOULD NOT include an error code or other error information».
 - Με ένα κακό token, προσθέτει το `error="invalid_token"` και, όταν μπορεί, μια περιγραφή. Τα bodies είναι κενά.
 - Η γραμμή του log για το token του Reports λέει `IDX10206: Unable to validate audience. The 'audiences' parameter is empty.`
 
@@ -388,7 +388,7 @@ the Reports app's token     401   WWW-Authenticate: Bearer error="invalid_token"
 
 ### Υπογραφή και αλγόριθμος {#signature-and-algorithm}
 
-Ο έλεγχος της υπογραφής είναι ενεργός από προεπιλογή και έπιασε κάθε πλαστογράφηση στον παραπάνω πίνακα. Μία ακόμα πλαστογράφηση όμως πέρασε. Ένα token με τον header `"alg": "PS256"` υπογράφηκε με το πραγματικό κλειδί του issuer, με διαφορετικό σχήμα υπογραφής RSA από αυτό που χρησιμοποιεί το Keycloak. Το API το δέχτηκε με `200`. Εκείνο το token δεν το πλαστογράφησε εδώ κάποιος τρίτος. Δείχνει όμως ότι το API δέχτηκε έναν αλγόριθμο που ο issuer δεν χρησιμοποιεί ποτέ. Το RFC 8725, οι βέλτιστες πρακτικές για τα JWT, λέει: «Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations.» Μία γραμμή το κάνει αυτό:
+Ο έλεγχος της υπογραφής είναι ενεργός από προεπιλογή και έπιασε κάθε πλαστογράφηση στον παραπάνω πίνακα. Μία ακόμα πλαστογράφηση όμως πέρασε. Ένα token με το header `"alg": "PS256"` υπογράφηκε με το πραγματικό κλειδί του issuer, με διαφορετικό σχήμα υπογραφής RSA από αυτό που χρησιμοποιεί το Keycloak. Το API το δέχτηκε με `200`. Εκείνο το token δεν το πλαστογράφησε εδώ κάποιος τρίτος. Δείχνει όμως ότι το API δέχτηκε έναν αλγόριθμο που ο issuer δεν χρησιμοποιεί ποτέ. Το RFC 8725, οι βέλτιστες πρακτικές για τα JWT, λέει: «Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations.» Μία γραμμή το κάνει αυτό:
 
 ```csharp
 options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
@@ -426,7 +426,7 @@ options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha25
 
 ### Rotation των κλειδιών {#key-rotation}
 
-Το Keycloak μπορεί να αλλάξει το κλειδί υπογραφής του, κάτι που λέγεται **rotation**. Το realm δημοσιεύει όλα τα τρέχοντα δημόσια κλειδιά του. Ο header κάθε token ονομάζει στο `kid` αυτό που το υπέγραψε. Ο JwtBearer κρατά στην cache τα κλειδιά που κατέβασε. Όταν ένα token ονομάζει ένα `kid` που ο JwtBearer δεν έχει, ο JwtBearer κατεβάζει ξανά τα κλειδιά:
+Το Keycloak μπορεί να αλλάξει το κλειδί υπογραφής του, κάτι που λέγεται **rotation**. Το realm δημοσιεύει όλα τα τρέχοντα δημόσια κλειδιά του. Το header κάθε token ονομάζει στο `kid` αυτό που το υπέγραψε. Ο JwtBearer κρατά στην cache τα κλειδιά που κατέβασε. Όταν ένα token ονομάζει ένα `kid` που ο JwtBearer δεν έχει, ο JwtBearer κατεβάζει ξανά τα κλειδιά:
 
 ```text
 new key added in Keycloak; token signed with it
@@ -549,7 +549,7 @@ nobody POST /tasks     401   WWW-Authenticate: Bearer
 Τι να προσέξεις:
 
 - Το `401` σημαίνει «δεν ξέρω ποιος είσαι»: το token λείπει ή απέτυχε σε κάποιον έλεγχο. Το `403` σημαίνει «ξέρω ποιος είσαι, και δεν επιτρέπεται να το κάνεις αυτό». Το log για το request της Grace λέει `AuthenticationScheme: Bearer was forbidden.`
-- Καμία από τις δύο απαντήσεις δεν έχει body. Οι clients πρέπει να βασιστούν στο status code και, για το `401`, στον header `WWW-Authenticate`.
+- Καμία από τις δύο απαντήσεις δεν έχει body. Οι clients πρέπει να βασιστούν στο status code και, για το `401`, στο header `WWW-Authenticate`.
 - Το παραγόμενο έγγραφο OpenAPI δεν αναφέρει μόνο του τίποτα από αυτά. Δεν έχει security scheme. Το `POST /tasks` αναφέρει μόνο το `201`. Ένας document transformer σαν αυτόν στο [άρθρο για το OpenAPI](/dump/blog/openapi-spec-that-matches-the-code/#one-transformer-for-responses-that-follow-from-metadata) μπορεί να τα προσθέσει.
 
 ## Tests για προστατευμένα endpoints {#testing-protected-endpoints}

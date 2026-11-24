@@ -291,7 +291,7 @@ return app;
 
 Είναι η ίδια ιδέα που μόλις έγραψες: ένα `404` στο τέλος και ένας ανάποδος βρόχος που το τυλίγει. Άρα ένα request που περνά από κάθε middleware χωρίς να απαντήσει κανένα παίρνει `404`. Θυμήσου το για το `/task/1`.
 
-Ένα πράγμα που δεν δείχνει η εκδοχή με το χέρι: μόλις ένα middleware αρχίσει να γράφει το body της απάντησης, το status code και οι headers έχουν ήδη σταλεί στον client. Ο κώδικας που τρέχει αργότερα δεν μπορεί πια να τα αλλάξει. Θα δεις πώς φαίνεται αυτό στην ενότητα [Όταν κάτι πετά exception](#when-something-throws).
+Ένα πράγμα που δεν δείχνει η εκδοχή με το χέρι: μόλις ένα middleware αρχίσει να γράφει το body της απάντησης, το status code και τα headers έχουν ήδη σταλεί στον client. Ο κώδικας που τρέχει αργότερα δεν μπορεί πια να τα αλλάξει. Θα δεις πώς φαίνεται αυτό στην ενότητα [Όταν κάτι πετά exception](#when-something-throws).
 
 ## Το routing διαλέγει ένα endpoint, και ένα επόμενο βήμα το τρέχει {#routing-picks-an-endpoint-and-a-later-step-runs-it}
 
@@ -814,7 +814,7 @@ app.Run();
 | Καμία απάντηση | Το δίκτυο, ή ο Kestrel δεν πήρε ποτέ το request | Τη διεύθυνση και τη θύρα· το [HTTP από το TCP ως το fetch](/dump/blog/http-from-tcp-to-fetch/) |
 | `404`, και ο handler δεν έτρεξε ποτέ | Το routing δεν βρήκε endpoint που να ταιριάζει με το request | <ul><li>Το log `Selected endpoint`</li><li>Το route pattern</li><li>Τους constraints του route</li><li>Τη μέθοδο HTTP</li></ul> |
 | `400`, και ο handler δεν έτρεξε ποτέ | Το binding | Τη σελίδα εξαιρέσεων για developers στο `Development`· τα ονόματα και τους τύπους των παραμέτρων |
-| `415` | Το routing, επειδή το endpoint δεν δέχεται αυτό το `Content-Type` | Τον header `Content-Type` του request |
+| `415` | Το routing, επειδή το endpoint δεν δέχεται αυτό το `Content-Type` | Το header `Content-Type` του request |
 | `401` ή `403` | Το middleware του authentication ή του authorization | Τα διαπιστευτήρια του request και τις απαιτήσεις authorization του endpoint |
 | `500` | Ένα exception που δεν το χειρίστηκε κανείς | Το log της κονσόλας· τη σελίδα εξαιρέσεων για developers |
 | Ένα status από τον handler σου | Ο handler σου | Τον κώδικά σου, επιτέλους |

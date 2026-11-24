@@ -73,6 +73,10 @@ This glossary comes from the `angular-change-detection` pilot. Settled by loozo 
 | browser | browser | masculine | |
 | server | server | masculine | |
 | request | request | neuter | |
+| header | header | neuter | «το header», «τα headers», also the JWT header |
+| status code | status code | neuter | |
+| cache | cache | feminine | «η cache» |
+| assignee | assignee | masculine | «ο assignee», «οι assignees»; the person a task is assigned to |
 | task board | task board | neuter | the running example's name |
 | injection context | injection context | neuter | |
 | reactive context | reactive context | neuter | |
