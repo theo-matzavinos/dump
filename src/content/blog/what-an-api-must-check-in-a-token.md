@@ -2,6 +2,7 @@
 title: "Signed isn't enough: what an ASP.NET Core API must check in a Keycloak token"
 description: "How a request says who sent it, how Keycloak issues a token, what a JWT signature proves and what it doesn't, and every check ASP.NET Core's JwtBearer handler makes, each shown with the token it refuses, plus Keycloak's realm roles and tests that don't need Keycloak."
 pubDate: "2026-10-20T13:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -10,7 +11,7 @@ audience:
   - backend
 ---
 
-Ada uses two apps that sign in through the same Keycloak: the task board and a Reports app. The task board API has just started requiring a token on every request. The first real token it received was refused with "The audience 'empty' is invalid", so someone turned that one check off, and everything worked.
+Ada uses two apps that sign in through the same Keycloak: the task board and a Reports app. The task board API has just started requiring a token on every request. The first real token it received was refused with "The audience 'empty' is invalid". So someone turned that one check off, and everything worked.
 
 Now the token that Keycloak gave the Reports app, a token meant for Reports, can change Ada's tasks:
 
@@ -19,7 +20,7 @@ POST /tasks/1/start    Authorization: Bearer <the Reports app's token>
 204 No Content
 ```
 
-Task 1 moved to "In progress". Keycloak signed that token, and the API checked the signature. So why wasn't that enough, and what else should the API have checked?
+Task 1 moved to "In progress". Keycloak signed that token. The API checked the signature. But a signature shows only who made a token and that nothing in it changed. It doesn't show whether the token was meant for this API. The audience check, the one someone turned off, looks at that. It checks that the token's audience field, `aud`, contains `taskboard-api`, this API's name.
 
 You'll need [the HTTP article](/dump/blog/http-from-tcp-to-fetch/) for headers, status codes, and cookies, and [the Docker article](/dump/blog/docker-behind-the-scenes/) for running a container.
 
@@ -37,17 +38,32 @@ You'll need [the HTTP article](/dump/blog/http-from-tcp-to-fetch/) for headers, 
 
 ## Set up the example
 
-The examples use the .NET 10 SDK (ASP.NET Core 10.0.13), Microsoft.AspNetCore.Authentication.JwtBearer 10.0.13 (which brings Microsoft.IdentityModel 8.19.2), Keycloak 26.8.1 in a Docker container, OpenSSL 3.6.4, PostgreSQL 18.6, and Chromium 152, with the API in the `Production` environment.
+The examples use:
+
+- the .NET 10 SDK (ASP.NET Core 10.0.13)
+- Microsoft.AspNetCore.Authentication.JwtBearer 10.0.13 (which brings Microsoft.IdentityModel 8.19.2)
+- Keycloak 26.8.1 in a Docker container
+- OpenSSL 3.6.4
+- PostgreSQL 18.6
+- Chromium 152
+
+The API runs in the `Production` environment.
 
 The code starts from the sliced task board at the end of [the schema changes article](/dump/blog/changing-the-schema-without-breaking-the-app/), which has no authentication yet: anyone who can reach it can change any task. [The layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) and [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/) compare its layout and endpoint style with the alternatives. Its tests still referred to the `Done` property that article removed, so two lines in `CompleteTaskTests.cs` now check `Status` instead.
 
-Deciding whether a particular user may change a particular task, building the browser's login, refresh tokens and logout, linking Keycloak's users to the task board's `users` table, calls between services, and running Keycloak in production are outside this article's scope.
+These are outside this article's scope:
+
+- deciding whether a particular user may change a particular task
+- building the browser's login, refresh tokens and logout
+- linking Keycloak's users to the task board's `users` table
+- calls between services
+- running Keycloak in production
 
 ## How a request says who sent it
 
-HTTP doesn't remember anything between requests. When someone signs in, the server can't mark the connection as "Ada's"; every later request has to carry its own proof of who sent it. There are two common ways to carry it.
+HTTP doesn't remember anything between requests. When someone signs in, the server can't mark the connection as "Ada's". So every later request has to carry its own proof of who sent it. There are two common ways to carry it.
 
-**A session cookie.** After sign-in, the server answers with a `Set-Cookie` header. The browser stores the cookie and attaches it by itself to every later request to that site; the page's code never touches it. ASP.NET Core's cookie handler, with its defaults, sends:
+**A session cookie.** After sign-in, the server answers with a `Set-Cookie` header. The browser stores the cookie and attaches it by itself to every later request to that site. The page's code never touches it. ASP.NET Core's cookie handler, with its defaults, sends:
 
 ```text
 Set-Cookie: .AspNetCore.Cookies=CfDJ8…; path=/; samesite=lax; httponly
@@ -64,29 +80,39 @@ The value is 324 characters of encrypted data that only the server can read. The
 Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6...
 ```
 
-"Bearer" means whoever holds the token can use it, the way whoever holds a ticket gets in. The browser never adds it on its own; the page's code reads the token from wherever it keeps it and puts it in the header.
+"Bearer" means whoever holds the token can use it, the way whoever holds a ticket gets in. The browser never adds the token on its own. The page's code reads the token from wherever it keeps it and puts it in the header.
 
-The two fail in different ways, and two attacks show how:
+The two fail in different ways. Two attacks show how:
 
 1. **Another site sends a request to the API.** A page on some other site makes Ada's browser send `POST /tasks/1/start` to the task board.
-   - With a cookie, the browser could attach Ada's cookie by itself, and the request would run as Ada. This is **request forgery**, and `samesite` and antiforgery checks exist to stop it.
-   - With a token, nothing happens: the other site's code can't read the task board's token, and the browser doesn't attach it.
+   - With a cookie, the browser could attach Ada's cookie by itself, and the request would run as Ada. This is **request forgery**. `samesite` and antiforgery checks exist to stop it.
+   - With a token, nothing happens. The other site's code can't read the task board's token, and the browser doesn't attach it.
 2. **An attacker's script runs inside the task board page.** This is **cross-site scripting**, or XSS. It can happen, for example, when the page inserts a task title as HTML instead of text.
-   - With a token, the script can read the token just as the app's own code does, and send it to the attacker, who can use it from anywhere until it expires.
-   - With an `httponly` cookie, the script can't read the cookie. It can still send requests from the page while Ada has it open, and the browser attaches the cookie to them, but it can't carry the cookie away.
+   - With a token, the script can read the token just as the app's own code does. The script can send the token to the attacker, who can use it from anywhere until it expires.
+   - With an `httponly` cookie, the script can't read the cookie. The script can still send requests from the page while Ada has it open. The browser attaches the cookie to those requests. But the script can't carry the cookie away.
 
 So each attribute answers one attack: `samesite` the first, `httponly` the second.
 
-RFC 10017, "OAuth 2.0 for Browser-Based Applications", published in August 2026, weighs these for apps that run in the browser, such as an Angular app. For a **backend for frontend**, a small server that signs the user in, keeps the tokens itself, and gives the browser only an `HttpOnly` cookie, it says: "This architecture is strongly recommended for business applications, sensitive applications, and applications that handle personal data." For a browser app that receives and stores the tokens itself, it says: "This architecture is not recommended for business applications, sensitive applications, and applications that handle personal data."
+RFC 10017, "OAuth 2.0 for Browser-Based Applications", published in August 2026, weighs these for apps that run in the browser, such as an Angular app. A **backend for frontend** is a small server that:
 
-In both designs the API receives the same thing: a request with an access token in the `Authorization` header, sent either by the backend for frontend or by the browser app. Everything from here on is about what the API does with it, which doesn't depend on who attached it.
+- signs the user in
+- keeps the tokens itself
+- gives the browser only an `HttpOnly` cookie
+
+For a backend for frontend, RFC 10017 says: "This architecture is strongly recommended for business applications, sensitive applications, and applications that handle personal data." For a browser app that receives and stores the tokens itself, the RFC says: "This architecture is not recommended for business applications, sensitive applications, and applications that handle personal data."
+
+In both designs the API receives the same thing: a request with an access token in the `Authorization` header. Either the backend for frontend or the browser app sends that request. Everything from here on is about what the API does with it, which doesn't depend on who attached it.
 
 ## Getting a token from Keycloak
 
 Keycloak is an **identity provider**: the server where users sign in and that issues tokens saying who they are. It speaks OpenID Connect, which its specification describes as "a simple identity layer on top of the OAuth 2.0 protocol". A few Keycloak terms come up throughout:
 
 - A **realm** is a separate set of users, apps, and signing keys. The task board's realm is `taskboard`.
-- A **client** is an app that's allowed to ask Keycloak for tokens, or, in the API's case, that tokens can be issued for. This realm has `taskboard-api` (the API), `taskboard-web` (the Angular app), `taskboard-cli` (for trying things with `curl` on your machine), and `reports` (the other app).
+- A **client** is an app that's allowed to ask Keycloak for tokens, or, in the API's case, that tokens can be issued for. This realm has four:
+  - `taskboard-api` (the API)
+  - `taskboard-web` (the Angular app)
+  - `taskboard-cli` (for trying things with `curl` on your machine)
+  - `reports` (the other app)
 - A **user** signs in: `ada`, who has the role `editor`, and `grace`, who doesn't.
 - A **realm role** is a name like `editor` given to users, which apps can use to decide what someone may do.
 
@@ -173,14 +199,18 @@ docker run -d --name keycloak -p 127.0.0.1:8180:8080 \
 What to notice:
 
 - `start-dev` runs Keycloak over plain HTTP with an in-memory database, which is only for trying things out.
-- `--hostname` fixes the address Keycloak writes into its tokens. Without it, a token requested through `http://127.0.0.1:8181` said it came from `http://127.0.0.1:8181/realms/taskboard`, and an API configured with `localhost` refused it.
-- If the realm already exists, the import is skipped; the log says `Strategy: IGNORE_EXISTING`. After changing the file, start from a new container.
+- `--hostname` fixes the address Keycloak writes into its tokens. Without it, a token requested through `http://127.0.0.1:8181` said it came from `http://127.0.0.1:8181/realms/taskboard`. An API configured with `localhost` refused that token.
+- If the realm already exists, the import is skipped. The log says `Strategy: IGNORE_EXISTING`. After changing the file, start from a new container.
 
 ### The authorization code flow
 
-A browser app gets its tokens through the **authorization code flow**. The app sends the user to Keycloak's sign-in page; after sign-in, Keycloak sends the browser back to the app with a short-lived **code** in the URL; and the app exchanges that code for tokens.
+A browser app gets its tokens through the **authorization code flow**, in three steps:
 
-**PKCE** ties the two halves together. Before starting, the app makes a random secret called the **verifier** and sends only its SHA-256 hash, the **challenge**. When it exchanges the code, it sends the verifier itself, and Keycloak checks that it matches the challenge. Someone who intercepts the code doesn't have the verifier, which is the attack RFC 7636 describes: "OAuth 2.0 public clients utilizing the Authorization Code Grant are susceptible to the authorization code interception attack."
+1. The app sends the user to Keycloak's sign-in page.
+2. After sign-in, Keycloak sends the browser back to the app with a short-lived **code** in the URL.
+3. The app exchanges that code for tokens.
+
+**PKCE** ties the two halves together. Before starting, the app makes a random secret called the **verifier**. It sends only the verifier's SHA-256 hash, the **challenge**. When it exchanges the code, the app sends the verifier itself. Keycloak checks that the verifier matches the challenge. Someone who intercepts the code doesn't have the verifier. Intercepting the code is the attack RFC 7636 describes: "OAuth 2.0 public clients utilizing the Authorization Code Grant are susceptible to the authorization code interception attack."
 
 You can do the whole flow by hand. Make the verifier and challenge:
 
@@ -190,7 +220,7 @@ challenge=$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | openssl bas
 echo "http://localhost:8180/realms/taskboard/protocol/openid-connect/auth?client_id=taskboard-web&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A4200%2F&code_challenge=$challenge&code_challenge_method=S256"
 ```
 
-Open the printed URL in a browser and sign in as `ada` with `ada-local-only`. Keycloak redirects to `http://localhost:4200/?session_state=…&iss=…&code=…`. Nothing runs on port 4200, so the page fails to load, but the code is in the address bar. Exchange it within 60 seconds, the realm's default code lifetime:
+Open the printed URL in a browser and sign in as `ada` with `ada-local-only`. Keycloak redirects to `http://localhost:4200/?session_state=…&iss=…&code=…`. Nothing runs on port 4200, so the page fails to load. But the code is in the address bar. Exchange it within 60 seconds, the realm's default code lifetime:
 
 ```bash
 curl -s http://localhost:8180/realms/taskboard/protocol/openid-connect/token \
@@ -215,7 +245,7 @@ curl -s http://localhost:8180/realms/taskboard/protocol/openid-connect/token \
   -d grant_type=password -d client_id=taskboard-cli -d username=ada -d password=ada-local-only
 ```
 
-This exists only to make the examples short. RFC 9700, the current OAuth security best practice, says "The resource owner password credentials grant [RFC6749] MUST NOT be used", and Keycloak's documentation says the same. The `reports` client allows it too, only so the opening can be reproduced with `curl`. A real app uses the code flow.
+This exists only to make the examples short. RFC 9700, the current OAuth security best practice, says "The resource owner password credentials grant [RFC6749] MUST NOT be used". Keycloak's documentation says the same. The `reports` client allows it too, only so the opening can be reproduced with `curl`. A real app uses the code flow.
 
 ## What a JWT signature proves
 
@@ -244,7 +274,8 @@ and a payload, whose fields are called **claims**:
 - `iss`, the **issuer**, is who made the token: the realm's address.
 - `aud`, the **audience**, is who the token is for.
 - `exp` and `iat` are when it expires and when it was issued, in seconds since 1970.
-- `sub` is the user's ID in Keycloak, and `azp` is the client that asked for the token.
+- `sub` is the user's ID in Keycloak.
+- `azp` is the client that asked for the token.
 
 The third part is the **signature**. Keycloak signs the first two parts with its realm's private key, a key only Keycloak has. Anyone can check the signature with the matching public key, which Keycloak publishes. A valid signature proves two things: the realm's key made it, and nothing in the header or payload changed since.
 
@@ -260,9 +291,9 @@ payload=$(printf '%s' '{"sub":"ada","aud":"taskboard-api","exp":1792512000}' | b
 signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign key.pem | b64url)
 ```
 
-`$header.$payload.$signature` is a complete token, 450 characters long. Checking the signature against the same two parts with the public key prints `Verified OK`. Checking it against a payload where `"sub":"ada"` was changed to `"sub":"grace"` prints `Verification failure`. A Keycloak token checks the same way: with the public key from `http://localhost:8180/realms/taskboard`, `Verified OK`; with the key above, `Verification failure`.
+`$header.$payload.$signature` is a complete token, 450 characters long. Checking the signature against the same two parts with the public key prints `Verified OK`. Checking it against a payload where `"sub":"ada"` was changed to `"sub":"grace"` prints `Verification failure`. A Keycloak token checks the same way. With the public key from `http://localhost:8180/realms/taskboard`, the check prints `Verified OK`. With the key above, it prints `Verification failure`.
 
-JwtBearer, the ASP.NET Core handler set up in the next section, checks signatures the same way, and it refused every forged version of Ada's token:
+JwtBearer, the ASP.NET Core handler set up in the next section, checks signatures the same way. It refused every forged version of Ada's token:
 
 | Forged token | Answer |
 |---|---|
@@ -273,7 +304,7 @@ JwtBearer, the ASP.NET Core handler set up in the next section, checks signature
 | Re-signed with another key and a new `kid` | `401`, "The signature key was not found" |
 | Another key, with that key embedded in the header | `401`, "The signature key was not found" |
 
-But look at what the signature doesn't say. It doesn't say the token is meant for this API: the Reports app's token in the opening was signed by the same realm key. It doesn't say the token is still current, or which realm should have issued it. Those answers are in the claims, and the API has to check them.
+But look at what the signature doesn't say. It doesn't say the token is meant for this API. The Reports app's token in the opening was signed by the same realm key. It doesn't say the token is still current, or which realm should have issued it. Those answers are in the claims. The API has to check them.
 
 ## The smallest working check
 
@@ -312,11 +343,11 @@ var tasks = app.MapGroup("/tasks").WithTags("Tasks").RequireAuthorization();
 
 What to notice:
 
-- `Authority` is the realm's address. On the first request, JwtBearer downloads `/.well-known/openid-configuration` from it, a small JSON document that gives the issuer's exact name and the address of the realm's public keys, and then the keys themselves. It caches both.
+- `Authority` is the realm's address. On the first request, JwtBearer downloads `/.well-known/openid-configuration` from it. That's a small JSON document that gives the issuer's exact name and the address of the realm's public keys. JwtBearer then downloads the keys themselves and caches both.
 - `Audience` is the name the token's `aud` must contain.
 - With minimal APIs, ASP.NET Core adds the authentication and authorization middleware itself, so there's no `UseAuthentication()` call.
 
-`RequireHttpsMetadata` is `true` by default, which means the Authority must use HTTPS. Keycloak here runs on plain HTTP, and with the default, every request answered `500` with an empty body, `/openapi/v1.json` included. The log said: `InvalidOperationException: The MetadataAddress or Authority must use HTTPS unless disabled for development by setting RequireHttpsMetadata=false.` The setting stays at its default in `appsettings.json`, and the local run turns it off with an environment variable:
+`RequireHttpsMetadata` is `true` by default, which means the Authority must use HTTPS. Keycloak here runs on plain HTTP. With the default, every request answered `500` with an empty body, `/openapi/v1.json` included. The log said: `InvalidOperationException: The MetadataAddress or Authority must use HTTPS unless disabled for development by setting RequireHttpsMetadata=false.` The setting stays at its default in `appsettings.json`. The local run turns it off with an environment variable:
 
 ```bash
 Auth__RequireHttpsMetadata=false dotnet run --project TaskBoard
@@ -324,7 +355,7 @@ Auth__RequireHttpsMetadata=false dotnet run --project TaskBoard
 
 That keeps a deployed API from ever fetching keys over HTTP by mistake.
 
-One more line belongs in `appsettings.json`. JwtBearer logs why it refused a token at `Information`, under `Microsoft.AspNetCore.Authentication`, and the template's `"Microsoft.AspNetCore": "Warning"` hides those lines:
+One more line belongs in `appsettings.json`. JwtBearer logs why it refused a token at `Information`, under `Microsoft.AspNetCore.Authentication`. The template's `"Microsoft.AspNetCore": "Warning"` hides those lines:
 
 ```json
 "Logging": {
@@ -347,17 +378,17 @@ the Reports app's token     401   WWW-Authenticate: Bearer error="invalid_token"
 
 What to notice:
 
-- A `401` must come with a `WWW-Authenticate` header that says which kind of credentials the API wants. With no token at all, it says only `Bearer`; RFC 6750 says that when a request "lacks any authentication information", the server "SHOULD NOT include an error code or other error information".
+- A `401` must come with a `WWW-Authenticate` header that says which kind of credentials the API wants. With no token at all, the header says only `Bearer`. RFC 6750 says that when a request "lacks any authentication information", the server "SHOULD NOT include an error code or other error information".
 - With a bad token, it adds `error="invalid_token"` and, when it can, a description. The bodies are empty.
 - The log line for the Reports token reads `IDX10206: Unable to validate audience. The 'audiences' parameter is empty.`
 
-That's the opening's request, refused. The next section goes through each check that JwtBearer made.
+That's the opening's request, refused. Each check JwtBearer made catches a different kind of bad token.
 
 ## Each check and what it catches
 
 ### Signature and algorithm
 
-The signature check is on by default and caught every forgery in the table above. One more forgery got through, though. A token with the header `"alg": "PS256"`, signed with the issuer's real key using a different RSA signing scheme than Keycloak uses, was accepted with `200`. It wasn't forged by an outsider here, but it shows that the API accepted an algorithm the issuer never uses. RFC 8725, the JWT best practices, says: "Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations." One line does that:
+The signature check is on by default and caught every forgery in the table above. One more forgery got through, though. A token with the header `"alg": "PS256"` was signed with the issuer's real key, using a different RSA signing scheme than Keycloak uses. The API accepted it with `200`. That token wasn't forged by an outsider here. But it shows that the API accepted an algorithm the issuer never uses. RFC 8725, the JWT best practices, says: "Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations." One line does that:
 
 ```csharp
 options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
@@ -367,7 +398,7 @@ After it, the `PS256` token got `401`, "The signature is invalid".
 
 ### Issuer
 
-The issuer check compares the token's `iss` with the issuer named in the realm's discovery document. A token from a second realm on the same Keycloak, `other`, even one with `aud: taskboard-api`, got `401`, "The issuer 'http://localhost:8180/realms/other' is invalid". Each realm has its own keys, so that token's signature didn't match either; when several checks fail, the description names the claim.
+The issuer check compares the token's `iss` with the issuer named in the realm's discovery document. A token from a second realm on the same Keycloak, `other`, even one with `aud: taskboard-api`, got `401`, "The issuer 'http://localhost:8180/realms/other' is invalid". Each realm has its own keys, so that token's signature didn't match either. When several checks fail, the description names the claim.
 
 ### Audience
 
@@ -382,20 +413,20 @@ Without the check, two kinds of token that aren't meant for the API worked:
 
 The second message is misleading: the ID token's `aud` is `taskboard-cli`, not empty. Since Microsoft.IdentityModel 8.8, the message leaves out the audiences unless an app context switch, `Switch.Microsoft.IdentityModel.DoNotScrubExceptions`, is turned on.
 
-So why did the first real token fail? Because Keycloak doesn't put the API in `aud` on its own; it can't know which API a client's tokens are for. Two settings in the realm file fix that:
+So why did the first real token fail? Because Keycloak doesn't put the API in `aud` on its own. Keycloak can't know which API a client's tokens are for. Two settings in the realm file fix that:
 
-- An **audience mapper** on each client that calls the API adds `taskboard-api` to `aud` in that client's access tokens. `taskboard-web` and `taskboard-cli` have one; `reports` doesn't, so its tokens stay refused.
-- `"fullScopeAllowed": false`, with a scope mapping for `editor`, puts only the roles that client needs into its tokens. Ada's `taskboard-cli` token carries `realm_access: {"roles": ["editor"]}` and nothing else, and the Reports token carries no roles at all.
+- An **audience mapper** on each client that calls the API adds `taskboard-api` to `aud` in that client's access tokens. `taskboard-web` and `taskboard-cli` have one. `reports` doesn't, so its tokens stay refused.
+- `"fullScopeAllowed": false`, with a scope mapping for `editor`, puts only the roles that client needs into its tokens. Ada's `taskboard-cli` token carries `realm_access: {"roles": ["editor"]}` and nothing else. The Reports token carries no roles at all.
 
 ### Lifetime
 
-The lifetime check compares `exp`, and `nbf` ("not before") if present, with the API's clock. A token with no `exp` got `401`, "The token has no expiration", and one with `nbf` ten minutes ahead got `401`, "The token is not valid before …".
+The lifetime check compares `exp`, and `nbf` ("not before") if present, with the API's clock. A token with no `exp` got `401`, "The token has no expiration". A token with `nbf` ten minutes ahead got `401`, "The token is not valid before …".
 
-The check allows five minutes of **clock skew**, because the API's clock and Keycloak's may differ a little; RFC 7519 says "Implementers MAY provide for some small leeway, usually no more than a few minutes, to account for clock skew." So a token lives a little longer than its `exp` says. A token with a 10-second lifetime, sent every five seconds, kept answering `200` until 297 seconds after its `exp`; the next request, at 302 seconds, got `401`, "The token expired at …". `TokenValidationParameters.ClockSkew` changes the allowance; five minutes is fine when both clocks are kept in sync.
+The check allows five minutes of **clock skew**, because the API's clock and Keycloak's may differ a little. RFC 7519 says "Implementers MAY provide for some small leeway, usually no more than a few minutes, to account for clock skew." So a token lives a little longer than its `exp` says. A token with a 10-second lifetime, sent every five seconds, kept answering `200` until 297 seconds after its `exp`. The next request, 302 seconds after its `exp`, got `401`, "The token expired at …". `TokenValidationParameters.ClockSkew` changes the allowance. Five minutes is fine when both clocks are kept in sync.
 
 ### Key rotation
 
-Keycloak can change its signing key, which is called **rotation**. The realm publishes all its current public keys, and each token's header names the one that signed it in `kid`. JwtBearer caches the keys it downloaded. When a token names a `kid` it doesn't have, it downloads the keys again:
+Keycloak can change its signing key, which is called **rotation**. The realm publishes all its current public keys. Each token's header names the one that signed it in `kid`. JwtBearer caches the keys it downloaded. When a token names a `kid` that JwtBearer doesn't have, JwtBearer downloads the keys again:
 
 ```text
 new key added in Keycloak; token signed with it
@@ -404,7 +435,7 @@ new key added in Keycloak; token signed with it
 19:50:43.949   200
 ```
 
-The first request failed, and the download it started let the next one through. But JwtBearer downloads again at most once every five minutes. When a token with an unknown `kid` arrived one second before a real rotation, new tokens were refused for just over five minutes: checked every 10 seconds, they got `401` until 301 seconds after that token and `200` at 311 seconds. Keycloak can publish a key as **passive**, which puts it in the published keys without signing anything with it; publishing the new key that way ahead of time means APIs already have it when it starts signing. In the other direction, JwtBearer keeps trusting a key Keycloak has removed until its next scheduled download, which is every 12 hours by default.
+The first request failed. The download it started let the next one through. But JwtBearer downloads again at most once every five minutes. When a token with an unknown `kid` arrived one second before a real rotation, new tokens were refused for just over five minutes. Checked every 10 seconds, they got `401` until 301 seconds after that token and `200` 311 seconds after it. Keycloak can publish a key as **passive**, which puts it in the published keys without signing anything with it. Publishing the new key that way ahead of time means APIs already have it when it starts signing. In the other direction, JwtBearer keeps trusting a key Keycloak has removed until its next scheduled download, which is every 12 hours by default.
 
 ### The checklist
 
@@ -420,9 +451,13 @@ The checks above, together:
 | Signing keys | tokens signed by a key the realm no longer uses | downloaded from the realm; refreshed on an unknown `kid` at most every 5 minutes, otherwise every 12 hours | publish new keys as passive first |
 | Token type | an ID token or another JWT used as an access token | off by default | sends `typ: JWT` unless the client attribute `access.token.header.type.rfc9068` is `true`, which makes it `at+jwt` |
 
-The last row is the one this setup doesn't check, because the audience check already refuses ID tokens. RFC 9068 asks APIs to check that `typ` is `at+jwt`, and Keycloak sends `JWT` unless that client attribute is set; with it, `TokenValidationParameters.ValidTypes = ["at+jwt"]` adds the check.
+The last row is the one this setup doesn't check, because the audience check already refuses ID tokens. RFC 9068 asks APIs to check that `typ` is `at+jwt`. Keycloak sends `JWT` unless that client attribute is set. With the attribute set, `TokenValidationParameters.ValidTypes = ["at+jwt"]` adds the check.
 
-You can hold any token-checking code against this table, whether it's JwtBearer, another library, or code written by hand.
+You can hold any token-checking code against this table:
+
+- JwtBearer
+- another library
+- code written by hand
 
 ## Roles from realm_access
 
@@ -442,7 +477,7 @@ public static class GetMe
 }
 ```
 
-With the setup so far, Ada's token gives `"name": null` and `"isEditor": false`, and the claims include:
+With the setup so far, Ada's token gives `"name": null` and `"isEditor": false`. The claims include:
 
 ```text
 http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier = c7bdbf5d-de4d-4a66-8f9c-436e0b38e6eb
@@ -493,7 +528,7 @@ public static class KeycloakRoles
 }
 ```
 
-Now `/me` gives `{"name":"ada","isEditor":true}` for Ada and `{"name":"grace","isEditor":false}` for Grace, whose token has no `realm_access` at all. Keycloak can also write the roles as a flat `roles` claim through a protocol mapper, which removes the event but puts the mapping in Keycloak's configuration instead. Other identity providers put roles elsewhere, Entra ID in a `roles` claim and Auth0 in a custom claim, but the checks above don't change.
+Now `/me` gives `{"name":"ada","isEditor":true}` for Ada and `{"name":"grace","isEditor":false}` for Grace, whose token has no `realm_access` at all. Keycloak can also write the roles as a flat `roles` claim through a protocol mapper. With that flat claim, the app can remove its `OnTokenValidated` event. The mapping then lives in Keycloak's configuration instead. Other identity providers put roles elsewhere: Entra ID in a `roles` claim and Auth0 in a custom claim. But the checks above don't change.
 
 A **policy** names a rule that endpoints can require:
 
@@ -515,11 +550,11 @@ What to notice:
 
 - `401` means "I don't know who you are": the token is missing or failed a check. `403` means "I know who you are, and you may not do this". The log for Grace's request says `AuthenticationScheme: Bearer was forbidden.`
 - Neither response has a body. Clients have to go by the status code and, for `401`, the `WWW-Authenticate` header.
-- The generated OpenAPI document doesn't mention any of this on its own: it has no security scheme, and `POST /tasks` lists only `201`. A document transformer like the one in [the OpenAPI article](/dump/blog/openapi-spec-that-matches-the-code/#one-transformer-for-responses-that-follow-from-metadata) can add them.
+- The generated OpenAPI document doesn't mention any of this on its own. It has no security scheme. `POST /tasks` lists only `201`. A document transformer like the one in [the OpenAPI article](/dump/blog/openapi-spec-that-matches-the-code/#one-transformer-for-responses-that-follow-from-metadata) can add them.
 
 ## Testing protected endpoints
 
-The task board's tests call handlers directly, so they don't go through authentication and kept passing. Tests that send HTTP requests to the app do go through it, and they can't depend on a running Keycloak. Instead, they make their own signing key and give it to JwtBearer in place of the realm's discovery document, so every check except the download still runs:
+The task board's tests call handlers directly, so they don't go through authentication and kept passing. Tests that send HTTP requests to the app do go through it. They can't depend on a running Keycloak. Instead, they make their own signing key and give it to JwtBearer in place of the realm's discovery document. So every check except the download still runs:
 
 ```csharp
 public static class TestTokens
@@ -570,17 +605,28 @@ public class TaskBoardApp : WebApplicationFactory<Program>
 
 What to notice:
 
-- `WebApplicationFactory`, from the `Microsoft.AspNetCore.Mvc.Testing` package, runs the whole app in memory, and `CreateClient()` returns an `HttpClient` that talks to it.
-- Setting `options.Configuration` replaces what JwtBearer would download from the Authority, so the test key and issuer stand in for Keycloak's. `Audience`, the algorithm, the lifetime, and the role mapping are the app's own.
+- `WebApplicationFactory`, from the `Microsoft.AspNetCore.Mvc.Testing` package, runs the whole app in memory. `CreateClient()` returns an `HttpClient` that talks to it.
+- Setting `options.Configuration` replaces what JwtBearer would download from the Authority, so the test key and issuer stand in for Keycloak's. These stay the app's own:
+  - `Audience`
+  - the algorithm
+  - the lifetime
+  - the role mapping
 - Because the checks still run, a test can catch a mistake in them. One of the four new tests sends a token for another audience and expects `401`.
 
-The four tests send no token, a token for `reports`, Ada's token to `POST /tasks`, and Grace's. With the six existing ones, all ten passed with Keycloak stopped.
+The four new tests send:
+
+- no token
+- a token for `reports`
+- Ada's token to `POST /tasks`
+- the same request with Grace's token
+
+With the six existing tests, all ten passed with Keycloak stopped.
 
 ## Back to the Reports token
 
-So why wasn't Keycloak's signature enough? Because a signature proves who made a token and that it wasn't changed, not who it was made for. The Reports app's token was a real Keycloak token, signed by the right key, for the right user. It just wasn't meant for the task board, and the one check that says so, the audience, was off.
+Keycloak's signature wasn't enough. A signature proves who made a token and that it wasn't changed, not who it was made for. The Reports app's token was a real Keycloak token, signed by the right key, for the right user. It just wasn't meant for the task board. The one check that says so, the audience, was off.
 
-Turning it off was a reaction to Keycloak's default, which leaves the API out of `aud`. The fix belongs in Keycloak: an audience mapper on each client that calls the API. With that and `Audience` set, the Reports token gets `401`, "The audience 'empty' is invalid", and Ada's tasks stay as they are.
+Turning it off was a reaction to Keycloak's default, which leaves the API out of `aud`. The fix belongs in Keycloak: an audience mapper on each client that calls the API. With that and `Audience` set, the Reports token gets `401`, "The audience 'empty' is invalid". Ada's tasks stay as they are.
 
 ## Check your understanding
 
