@@ -2,7 +2,7 @@
 title: "Why listing one person's tasks reads every task: tables, indexes, and parameters in PostgreSQL"
 description: "Learn what PostgreSQL does to find rows: tables and keys, joins, how a B-tree index works, how to read a query plan, when an index doesn't help, and why parameters stop SQL injection when escaping doesn't."
 pubDate: "2026-10-19T12:00:00Z"
-updatedDate: "2026-10-21"
+updatedDate: "2026-11-24"
 tags:
   - sql
   - postgresql
@@ -22,15 +22,28 @@ order by due_on
 limit 20;
 ```
 
-With a handful of test rows it's instant. With a million tasks it takes about 30 milliseconds, and to return those 20 rows PostgreSQL reads every one of the table's 10,205 pages. Add one line,
+With a handful of test rows it's instant. With a million tasks it takes about 30 milliseconds. To return those 20 rows, PostgreSQL reads every one of the table's 10,205 pages. Add one line,
 
 ```sql
 create index on tasks (assignee_id, due_on);
 ```
 
-and the same query takes 0.08 milliseconds and reads 119 pages. The foreign key was there the whole time, so what did the database do differently, and how could you have seen the problem before production? That's what this article works through: how PostgreSQL stores and finds rows, what an index actually is, how to read the plan PostgreSQL makes for a query, and, at the end, how your C# code should send values so that a search box can't run SQL of its own.
+and the same query takes 0.08 milliseconds and reads 119 pages. The foreign key was there the whole time. But in PostgreSQL a foreign key doesn't create an index, so the only way to find user 7's tasks was to read the whole table. The plan PostgreSQL makes for the query shows that. You can read that plan, on realistic amounts of data, before the query reaches production.
 
-You'll need C# and the minimal API basics from [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/). [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) explains why the database connection source is a singleton, and [Waiting without blocking](/dump/blog/aspnet-core-async-and-the-thread-pool/) explains the `CancellationToken` passed to every query. [One task, different models](/dump/blog/api-responses-to-ui-models/) is where foreign keys and the difference between an instant and a calendar day first came up. You don't need to know any SQL.
+This article works through:
+
+- how PostgreSQL stores and finds rows
+- what an index actually is
+- how to read the plan PostgreSQL makes for a query
+- at the end, how your C# code should send values so that a search box can't run SQL of its own
+
+You'll need C# and the minimal API basics from [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/). Other articles cover background this one uses:
+
+- [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) explains why the database connection source is a singleton.
+- [Waiting without blocking](/dump/blog/aspnet-core-async-and-the-thread-pool/) explains the `CancellationToken` passed to every query.
+- [One task, different models](/dump/blog/api-responses-to-ui-models/) is where foreign keys and the difference between an instant and a calendar day first came up.
+
+You don't need to know any SQL.
 
 ## Contents
 
@@ -50,7 +63,20 @@ You'll need C# and the minimal API basics from [From bytes to your handler](/dum
 
 ## Set up the example
 
-The examples use PostgreSQL 18.6, the .NET 10 SDK, and the Npgsql 10.0.3 data provider. The query plans need PostgreSQL 18: earlier versions print them differently and lack one feature the article shows. The numbers come from one laptop with the whole database in memory, so yours will differ, but the proportions between them should hold. Transactions, schema changes on live tables, EF Core, and database tuning are outside this article's scope.
+The examples use:
+
+- PostgreSQL 18.6
+- the .NET 10 SDK
+- the Npgsql 10.0.3 data provider
+
+The query plans need PostgreSQL 18: earlier versions print them differently and lack one feature the article shows. The numbers come from one laptop with the whole database in memory, so yours will differ. The proportions between them should still hold.
+
+These are outside this article's scope:
+
+- transactions
+- schema changes on live tables
+- EF Core
+- database tuning
 
 Run PostgreSQL in Docker. [Docker behind the scenes](/dump/blog/docker-behind-the-scenes/) explains containers if you haven't used them:
 
@@ -60,7 +86,7 @@ docker run --name taskboard-db -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB
 
 `POSTGRES_HOST_AUTH_METHOD=trust` lets connections in without a password. That's acceptable only because `127.0.0.1` makes the port reachable from your machine alone. Port 55460 keeps clear of a PostgreSQL you may already run on its default port, 5432.
 
-The container has no volume, so the data disappears when you remove it. That's fine here, because a script creates all of it. Save the script below as `seed.sql` and load it; it takes about seven seconds:
+The container has no volume, so the data disappears when you remove it. That's fine here, because a script creates all of it. Save the script below as `seed.sql` and load it. Loading takes about seven seconds:
 
 ```bash
 docker exec -i taskboard-db psql -U postgres -d taskboard < seed.sql
@@ -115,7 +141,13 @@ vacuum analyze tasks;
 
 </details>
 
-It creates 1,000 users, a tenth of them inactive, and 1,000,000 tasks: about 10% unassigned, 80% done, with due dates and creation times spread over two years. Twenty tasks have a rare word, "Audit", in their title.
+The script creates 1,000 users, a tenth of them inactive. It also creates 1,000,000 tasks:
+
+- about 10% unassigned
+- 80% done
+- with due dates and creation times spread over two years
+
+Twenty tasks have a rare word, "Audit", in their title.
 
 Open a SQL prompt with **psql**, PostgreSQL's command-line client, and run the article's queries there:
 
@@ -125,7 +157,7 @@ docker exec -it taskboard-db psql -U postgres -d taskboard
 
 ## Tables, rows, and the first queries
 
-A **table** holds rows that all have the same columns, and every column has a type. Here's the tasks table from `seed.sql`:
+A **table** holds rows that all have the same columns. Every column has a type. Here's the tasks table from `seed.sql`:
 
 ```sql
 create table tasks (
@@ -140,11 +172,23 @@ create table tasks (
 
 What to notice:
 
-- `integer`, `text`, `boolean`, `date`, and `timestamptz` are the column types. A `date` is a calendar day; a `timestamptz` is an instant in time.
+- The column types are:
+  - `integer`
+  - `text`
+  - `boolean`
+  - `date`, a calendar day
+  - `timestamptz`, an instant in time
 - `not null` means every row must have a value in that column. The other columns may hold **null**, which means "no value". An unassigned task has a null `assignee_id`.
 - `default` gives the value used when an insert doesn't provide one.
 
-Reading rows is a `select`. It names the columns you want, `where` keeps the rows that match a condition, `order by` sorts them, and `limit` keeps the first few:
+Reading rows is a `select`. Each part of it does one job:
+
+- `select` names the columns you want.
+- `where` keeps the rows that match a condition.
+- `order by` sorts them.
+- `limit` keeps the first few.
+
+Here's the opening query with `limit 3`:
 
 ```sql
 select id, title, due_on
@@ -156,15 +200,15 @@ limit 3;
 
 One rule about null catches everyone once: `assignee_id = null` is never true, not even for unassigned tasks, because comparing anything with "no value" gives "unknown". To find unassigned tasks, write `where assignee_id is null`.
 
-**SQL Server and MySQL:** SQL Server has no `limit`; it uses `select top 3 …` or `offset 0 rows fetch next 3 rows only`. The `ilike` operator used later for case-insensitive matching exists only in PostgreSQL.
+**SQL Server and MySQL:** SQL Server has no `limit`. It uses `select top 3 …` or `offset 0 rows fetch next 3 rows only` instead. The `ilike` operator used later for case-insensitive matching exists only in PostgreSQL.
 
 ## Primary keys, identity columns, and foreign keys
 
-A common belief is that a primary key is just a column whose values happen to be unique. It's more specific than that. A **primary key** is the column, or columns, that identify each row: its values must be unique and never null, and a table can have only one. When another table refers to this one, it refers to the primary key by default.
+A common belief is that a primary key is just a column whose values happen to be unique. It's more specific than that. A **primary key** is the column, or columns, that identify each row. Its values must be unique and never null. A table can have only one primary key. When another table refers to this one, it refers to the primary key by default.
 
-`generated always as identity` makes PostgreSQL hand out the ids itself, counting up, so an insert doesn't provide one. **SQL Server** writes this as `IDENTITY`, and **MySQL** as `AUTO_INCREMENT`.
+`generated always as identity` makes PostgreSQL hand out the ids itself, counting up, so an insert doesn't provide one. **SQL Server** writes this as `IDENTITY`. **MySQL** writes it as `AUTO_INCREMENT`.
 
-To enforce uniqueness quickly, PostgreSQL creates an index for every primary key and every `unique` constraint. You'll see what an index is shortly; for now, list them with `\di`, a psql command:
+To enforce uniqueness quickly, PostgreSQL creates an index for every primary key and every `unique` constraint. You'll see what an index is shortly. For now, list them with `\di`, a psql command:
 
 ```text
  public | tasks_pkey      | index | postgres | tasks | ...
@@ -205,7 +249,7 @@ Foreign-key constraints:
     "tasks_assignee_id_fkey" FOREIGN KEY (assignee_id) REFERENCES users(id)
 ```
 
-There's an index on `id`, and none on `assignee_id`. **SQL Server** doesn't create one either. **MySQL** with its default InnoDB storage engine does create one when no suitable index exists. That missing index is the whole story of the opening, and it also matters for the delete you just tried, as you'll see.
+There's an index on `id`, and none on `assignee_id`. **SQL Server** doesn't create one either. **MySQL** with its default InnoDB storage engine does create one when no suitable index exists. That missing index is the whole story of the opening. The missing index also matters for the delete you just tried, as you'll see.
 
 ## Joins
 
@@ -217,7 +261,7 @@ from tasks t
 join users u on u.id = t.assignee_id;
 ```
 
-`t` and `u` are short names for the tables, and `on` says which rows belong together. This query returns 900,174 rows, not 1,000,000: a plain `join`, also called an **inner join**, keeps only tasks that found a matching user, so the unassigned tasks disappear.
+`t` and `u` are short names for the tables. `on` says which rows belong together. This query returns 900,174 rows, not 1,000,000. A plain `join`, also called an **inner join**, keeps only tasks that found a matching user, so the unassigned tasks disappear.
 
 A **left join** keeps every row from the left table, the tasks, and fills the user's columns with null where there's no match:
 
@@ -227,7 +271,7 @@ from tasks t
 left join users u on u.id = t.assignee_id;
 ```
 
-That returns all 1,000,000 tasks. Now the trap. Suppose the board should hide names of inactive users, and you add a condition:
+That returns all 1,000,000 tasks. Now the trap. Suppose the board should hide names of inactive users. You add a condition:
 
 ```sql
 select t.id, t.title, u.name
@@ -236,9 +280,9 @@ left join users u on u.id = t.assignee_id
 where u.active;
 ```
 
-This returns 810,190 rows. The unassigned tasks are gone again, and so are the tasks of inactive users. Put `explain` in front of the query to see what PostgreSQL plans to do, and it says `Hash Join`, not `Hash Left Join`: PostgreSQL turned your left join into an inner join.
+This returns 810,190 rows. The unassigned tasks are gone again, and so are the tasks of inactive users. Put `explain` in front of the query to see what PostgreSQL plans to do. The plan says `Hash Join`, not `Hash Left Join`. PostgreSQL turned your left join into an inner join.
 
-The reason is the order things happen in. Conditions in `on` decide which rows match during the join. Conditions in `where` filter the joined result afterwards, keeping only rows where the condition is true. For an unassigned task, `u.active` is null, so the `where` throws the row away, and PostgreSQL, seeing that no null-filled row could survive, simply plans an inner join.
+The reason is the order things happen in. Conditions in `on` decide which rows match during the join. Conditions in `where` filter the joined result afterwards, keeping only rows where the condition is true. For an unassigned task, `u.active` is null, so the `where` throws the row away. PostgreSQL sees that no null-filled row could survive, so it simply plans an inner join.
 
 The fix depends on what you meant:
 
@@ -249,7 +293,7 @@ The fix depends on what you meant:
 
 To understand why the opening query reads every page, you need to know where rows live.
 
-PostgreSQL stores a table's rows in a file divided into **pages** of 8 kB each. A page holds as many rows as fit, here about a hundred, and rows aren't kept in any particular order; a new row goes wherever there's room. This layout is called a **heap**. The tasks table is 80 MB in 10,205 pages. Every row has a hidden column, `ctid`, with its location:
+PostgreSQL stores a table's rows in a file divided into **pages** of 8 kB each. A page holds as many rows as fit, here about a hundred. Rows aren't kept in any particular order. A new row goes wherever there's room. This layout is called a **heap**. The tasks table is 80 MB in 10,205 pages. Every row has a hidden column, `ctid`, with its location:
 
 ```sql
 select ctid, id, title from tasks order by id limit 3;
@@ -265,7 +309,7 @@ select ctid, id, title from tasks order by id limit 3;
 
 `(0,1)` means page 0, slot 1.
 
-Without an index on `assignee_id`, PostgreSQL has only one way to find user 7's tasks: read every page and check every row. That's a **sequential scan**. You can see it happen with `explain analyze`, which runs the query and reports what PostgreSQL did. PostgreSQL normally splits a big scan across several processes; turn that off for a moment so the first plan is simpler:
+Without an index on `assignee_id`, PostgreSQL has only one way to find user 7's tasks: read every page and check every row. That's a **sequential scan**. You can see it happen with `explain analyze`, which runs the query and reports what PostgreSQL did. PostgreSQL normally splits a big scan across several processes. Turn that off for a moment so the first plan is simpler:
 
 ```sql
 set max_parallel_workers_per_gather = 0;
@@ -313,13 +357,13 @@ Now turn parallel scanning back on with `reset max_parallel_workers_per_gather;`
  Execution Time: 32.035 ms
 ```
 
-(Cost estimates trimmed.) `loops=3` means three processes each scanned a third of the table, and `rows=53.33` is the average per process. `Gather` collected their results. It's faster, 32 ms instead of 55, but it's the same amount of work, all 10,205 pages, split three ways. The rest of the article uses the default parallel setting.
+(Cost estimates trimmed.) `loops=3` means three processes each scanned a third of the table. `rows=53.33` is the average per process. `Gather` collected their results. The parallel plan is faster, 32 ms instead of 55. But it's the same amount of work, all 10,205 pages, split three ways. The rest of the article uses the default parallel setting.
 
-**SQL Server and MySQL:** both usually store a table's rows inside its primary key's index instead of in a heap. That's called a **clustered index**: SQL Server's primary key gets one by default, and MySQL's InnoDB always stores tables this way. The ideas below about finding rows through an index still apply.
+**SQL Server and MySQL:** both usually store a table's rows inside its primary key's index instead of in a heap. That's called a **clustered index**. SQL Server's primary key gets one by default. MySQL's InnoDB always stores tables this way. The ideas below about finding rows through an index still apply.
 
 ## How a B-tree index finds rows
 
-An **index** is a separate structure that keeps a copy of one or more columns, sorted, with each value pointing to the row's location in the table. PostgreSQL's default kind is a **B-tree**: the sorted entries are stored in pages, and above them sit a few levels of pages that work like a table of contents, each entry saying which page below covers which range of values.
+An **index** is a separate structure that keeps a copy of one or more columns, sorted, with each value pointing to the row's location in the table. PostgreSQL's default kind is a **B-tree**. A B-tree stores the sorted entries in pages. Above them sit a few levels of pages that work like a table of contents. Each entry in those upper pages says which page below covers which range of values.
 
 ```mermaid
 flowchart TD
@@ -336,7 +380,14 @@ flowchart TD
     L1 --> H
 ```
 
-The diagram is simplified: real index pages each hold hundreds of entries, which is why few levels are needed. The primary key's index on a million tasks has three levels. To find task 41, PostgreSQL reads the root page, follows it to the right page on the next level, then to the leaf page that holds 41 and its location, and finally reads that one table page:
+The diagram is simplified: real index pages each hold hundreds of entries, which is why few levels are needed. The primary key's index on a million tasks has three levels. To find task 41, PostgreSQL:
+
+1. reads the root page
+2. follows it to the right page on the next level
+3. follows that page to the leaf page that holds 41 and its location
+4. reads that one table page
+
+Here's the plan for that lookup:
 
 ```sql
 explain analyze select id, title, done from tasks where id = 41;
@@ -350,7 +401,11 @@ explain analyze select id, title, done from tasks where id = 41;
  Execution Time: 0.012 ms
 ```
 
-Four pages instead of 10,205: three index levels and one table page. Because the entries are sorted, the same walk works for equality (`id = 41`), ranges (`id between 100 and 200`: find the first, then read along the leaf pages), and ordering (`order by id`: the leaf pages are already in order).
+Four pages instead of 10,205: three index levels and one table page. Because the entries are sorted, the same walk works for:
+
+- equality (`id = 41`)
+- ranges (`id between 100 and 200`: find the first, then read along the leaf pages)
+- ordering (`order by id`: the leaf pages are already in order)
 
 Now create an index on `assignee_id` and run the opening query again:
 
@@ -401,9 +456,9 @@ drop index tasks_assignee_id_idx;
  Execution Time: 0.080 ms
 ```
 
-There's no `Sort` anymore. User 7's entries are already in due-date order in the index, so PostgreSQL walks them from the earliest date, skips the done ones, and stops as soon as it has 20 rows. That's the opening's 0.08 ms and 119 pages.
+There's no `Sort` anymore. User 7's entries are already in due-date order in the index. So PostgreSQL walks them from the earliest date and skips the done ones. It stops as soon as it has 20 rows. That's the opening's 0.08 ms and 119 pages.
 
-The column order follows from how the index is sorted. Put the columns you compare with `=` first, then the column you sort or compare by range. An index on `(due_on, assignee_id)` would be sorted by date first, with user 7's tasks scattered all through it. And because `(assignee_id, due_on)` starts with `assignee_id`, it also serves queries on `assignee_id` alone, which is why the single-column index could go.
+The column order follows from how the index is sorted. Put the columns you compare with `=` first, then the column you sort or compare by range. An index on `(due_on, assignee_id)` would be sorted by date first, with user 7's tasks scattered all through it. And because `(assignee_id, due_on)` starts with `assignee_id`, it also serves queries on `assignee_id` alone. That's why the single-column index could go.
 
 You'll often read that a two-column index is useless unless the query filters on its first column. PostgreSQL 18 can still use it, with a technique called **skip scan**:
 
@@ -420,7 +475,7 @@ explain analyze select id, title from tasks where due_on = '2026-03-01';
  Execution Time: 2.701 ms
 ```
 
-`Index Searches: 1002` shows how: PostgreSQL searched the index roughly once per distinct `assignee_id`, about a thousand of them, looking for that date within each. That's only worthwhile because there are just a thousand distinct assignees. With a million distinct values in the first column it would be a million searches, so still choose the column order for the queries you actually run. **MySQL 8.4** has a skip scan too.
+`Index Searches: 1002` shows how. PostgreSQL searched the index roughly once per distinct `assignee_id`, about a thousand of them, looking for that date within each. That's only worthwhile because there are just a thousand distinct assignees. With a million distinct values in the first column it would be a million searches. So still choose the column order for the queries you actually run. **MySQL 8.4** has a skip scan too.
 
 Sometimes the index alone holds every column a query needs:
 
@@ -434,18 +489,18 @@ explain analyze select due_on from tasks where assignee_id = 7;
    Heap Fetches: 82
 ```
 
-An **index-only scan** reads `due_on` straight from the index. `Heap Fetches: 82` says it still visited the table for 82 rows: PostgreSQL keeps a map of which table pages are known to hold only rows every transaction can see, and the index can only be trusted on its own for those pages. `VACUUM`, which PostgreSQL also runs automatically in the background, keeps that map up to date.
+An **index-only scan** reads `due_on` straight from the index. `Heap Fetches: 82` says the scan still visited the table for 82 rows. PostgreSQL keeps a map of which table pages are known to hold only rows every transaction can see. The index can only be trusted on its own for those pages. `VACUUM`, which PostgreSQL also runs automatically in the background, keeps that map up to date.
 
 ## Reading a query plan
 
-Before running a query, PostgreSQL's **planner** considers different ways to execute it and picks the one it estimates is cheapest. `explain` shows that plan; `explain analyze` also runs the query and adds what actually happened. A plan is a tree: each indented node gets rows from the nodes under it, so read it from the innermost node outward.
+Before running a query, PostgreSQL's **planner** considers different ways to execute it and picks the one it estimates is cheapest. `explain` shows that plan. `explain analyze` also runs the query and adds what actually happened. A plan is a tree. Each indented node gets rows from the nodes under it, so read it from the innermost node outward.
 
 On each node:
 
 - **`cost=0.42..8.44`** is the planner's estimate in arbitrary units: the cost before the first row comes out, then the cost for all rows. It's only useful for comparing plans for the same query.
 - **`rows=184`** inside the first parentheses is the planner's estimate of how many rows the node returns. **`actual … rows=160.00`** is what really came out.
 - **`loops`** is how many times the node ran. With parallel workers or some joins, `rows` is the average per loop.
-- **`Buffers: shared hit=…`** counts pages read from PostgreSQL's memory; `read=…` means pages that had to come from disk or the operating system. PostgreSQL 18 shows buffers by default.
+- **`Buffers: shared hit=…`** counts pages read from PostgreSQL's memory. `read=…` means pages that had to come from disk or the operating system. PostgreSQL 18 shows buffers by default.
 - **`Rows Removed by Filter`** counts rows that were read and then thrown away. A big number here, next to a small result, is the classic sign of a missing index.
 - **`Planning Time`** and **`Execution Time`** at the bottom are wall-clock times on the server.
 
@@ -475,13 +530,13 @@ explain analyze select id, title, due_on from tasks where assignee_id = 7;
  Bitmap Heap Scan on tasks  (cost=21.27..3459.41 rows=1141 width=38) (actual time=6.345..41.732 rows=300888.00 loops=1)
 ```
 
-The planner expected 1,141 rows and got 300,888, because its statistics still describe the table before the import. Run `analyze tasks;` and the estimate becomes `rows=304417`. Here the plan happened to stay the same, but a wrong estimate is how the planner ends up choosing a plan that's slow for the real data. When estimated and actual rows differ by orders of magnitude, suspect stale statistics, and run `analyze` yourself after a bulk import. End the experiment with `rollback;`.
+The planner expected 1,141 rows and got 300,888, because its statistics still describe the table before the import. Run `analyze tasks;` and the estimate becomes `rows=304417`. Here the plan happened to stay the same. But a wrong estimate is how the planner ends up choosing a plan that's slow for the real data. When estimated and actual rows differ by orders of magnitude, suspect stale statistics. Run `analyze` yourself after a bulk import. End the experiment with `rollback;`.
 
-**SQL Server and MySQL:** SQL Server Management Studio shows the same information as the actual execution plan; MySQL has `explain analyze` too, with a different output format.
+**SQL Server and MySQL:** SQL Server Management Studio shows the same information as the actual execution plan. MySQL has `explain analyze` too, with a different output format.
 
 ## When the planner doesn't use your index
 
-It's natural to expect that an index always makes a query faster, and that PostgreSQL will always use one when it exists. Neither is true, and the planner is usually right to skip it.
+It's natural to expect that an index always makes a query faster, and that PostgreSQL will always use one when it exists. Neither is true. The planner is usually right when it skips the index.
 
 **Tiny tables.** Create a table of tags with three rows:
 
@@ -491,9 +546,9 @@ insert into tags (name) values ('frontend'), ('backend'), ('bug');
 analyze tags;
 ```
 
-It fits in one page. Even with its primary key index, `select * from tags where id = 3` gets a `Seq Scan`: reading one page is cheaper than walking an index to find the same page.
+It fits in one page. Even with its primary key index, `select * from tags where id = 3` gets a `Seq Scan`. Reading one page is cheaper than walking an index to find the same page.
 
-**Conditions that match most rows.** 80% of tasks are done. Add an index with `create index on tasks (done);`, and `select id from tasks where done` still gets a `Seq Scan`, taking 96 ms. You can forbid sequential scans as an experiment with `set enable_seqscan = off`, and the forced index plan takes 117 ms. When a query needs most of the table, reading the table straight through beats jumping between the index and the table. Use `enable_seqscan` only to experiment, never to fix a query.
+**Conditions that match most rows.** 80% of tasks are done. Add an index with `create index on tasks (done);`. `select id from tasks where done` still gets a `Seq Scan`, taking 96 ms. You can forbid sequential scans as an experiment with `set enable_seqscan = off`. The forced index plan takes 117 ms. When a query needs most of the table, reading the table straight through beats jumping between the index and the table. Use `enable_seqscan` only to experiment, never to fix a query.
 
 **A function on the indexed column.** Add an index with `create index on tasks (created_at);`. Finding the tasks created on one day like this ignores it:
 
@@ -521,9 +576,9 @@ where created_at >= '2026-03-01T00:00:00Z' and created_at < '2026-03-02T00:00:00
  Execution Time: 1.566 ms
 ```
 
-You might try indexing the converted value instead, with `create index on tasks ((created_at::date))`. PostgreSQL refuses: `functions in index expression must be marked IMMUTABLE`. Which calendar day an instant falls on depends on the session's time zone, so the same row could give different answers, and an index can't store an answer that changes. The range above gives its boundaries as instants, with `Z` meaning UTC, so it doesn't depend on the session's time zone, which is why it's the right fix here. For functions that always give the same result, such as `lower(email)`, an index on the expression, `create index on users (lower(email))`, works.
+You might try indexing the converted value instead, with `create index on tasks ((created_at::date))`. PostgreSQL refuses: `functions in index expression must be marked IMMUTABLE`. Which calendar day an instant falls on depends on the session's time zone, so the same row could give different answers. An index can't store an answer that changes. The range above gives its boundaries as instants, with `Z` meaning UTC. So the range doesn't depend on the session's time zone, which is why it's the right fix here. For functions that always give the same result, such as `lower(email)`, an index on the expression, `create index on users (lower(email))`, works.
 
-**A wildcard at the start of a pattern.** `title ilike '%login%'` can match anywhere in the title, so the sorted order of a B-tree index on `title` doesn't help find it. The `pg_trgm` extension adds index types that can; they're outside this article's scope.
+**A wildcard at the start of a pattern.** `title ilike '%login%'` can match anywhere in the title, so the sorted order of a B-tree index on `title` doesn't help find it. The `pg_trgm` extension adds index types that can. They're outside this article's scope.
 
 ## LIMIT and the cost of indexes
 
@@ -573,7 +628,7 @@ rollback;
 
 61 ms without an index on `assignee_id`, because the check read the whole tasks table. With the `(assignee_id, due_on)` index, the same line says 0.7 ms.
 
-So index the queries your API actually runs, including the foreign key columns you join on or delete through, and don't add indexes "just in case": each one has to earn back what it costs on every write.
+So index the queries your API actually runs, including the foreign key columns you join on or delete through. Don't add indexes "just in case". Each one has to earn back what it costs on every write.
 
 ## Queries from C#
 
@@ -596,7 +651,7 @@ builder.Services.AddNpgsqlDataSource("Host=localhost;Port=55460;Username=postgre
 var app = builder.Build();
 ```
 
-`AddNpgsqlDataSource` registers it as a singleton. It's safe to share between concurrent requests, and sharing it is the point: each command borrows an open connection from its pool and gives it back, so requests don't pay for a new connection every time. A real app reads the connection string from configuration rather than writing the password into the code.
+`AddNpgsqlDataSource` registers the data source as a singleton. The data source is safe to share between concurrent requests. Sharing it is the point: each command borrows an open connection from its pool and gives it back, so requests don't pay for a new connection every time. A real app reads the connection string from configuration rather than writing the password into the code.
 
 `TaskItem` is the record from the earlier articles, `public record TaskItem(int Id, string Title, bool Done);`. Here's the endpoint for one task:
 
@@ -619,7 +674,7 @@ app.MapGet("/tasks/{id:int}", async (int id, NpgsqlDataSource db, CancellationTo
 
 What to notice:
 
-- **`$1`** is a **parameter**: a placeholder for a value that's sent separately from the SQL text. `Parameters.Add` supplies the value for it. `$1` is PostgreSQL's own placeholder syntax and the one Npgsql recommends; Npgsql also accepts named ones like `@id`, which it rewrites to `$1` before sending.
+- **`$1`** is a **parameter**: a placeholder for a value that's sent separately from the SQL text. `Parameters.Add` supplies the value for it. `$1` is PostgreSQL's own placeholder syntax and the one Npgsql recommends. Npgsql also accepts named ones like `@id`, which it rewrites to `$1` before sending.
 - **`ExecuteReaderAsync`** sends the query and returns a reader. Each `ReadAsync` moves to the next row and returns `false` when there are none. `GetInt32(0)` reads the first column of the current row.
 - **`await using`** returns the command and the reader's connection to the pool when the handler finishes.
 - **`cancellationToken`** is the request's token, passed to every call that accepts one.
@@ -632,7 +687,7 @@ curl http://localhost:5000/tasks/41
 {"id":41,"title":"Write the API docs #41","done":false}
 ```
 
-The token matters more with a database than anywhere else, because a database query keeps working on the server even after nobody is waiting for its answer. Here's a deliberately slow report; `pg_sleep(5)` makes PostgreSQL wait five seconds:
+The token matters more with a database than anywhere else, because a database query keeps working on the server even after nobody is waiting for its answer. Here's a deliberately slow report. `pg_sleep(5)` makes PostgreSQL wait five seconds:
 
 ```csharp
 app.MapGet("/tasks/report", async (NpgsqlDataSource db, CancellationToken cancellationToken) =>
@@ -643,7 +698,7 @@ app.MapGet("/tasks/report", async (NpgsqlDataSource db, CancellationToken cancel
 });
 ```
 
-Ask for it, but give up after one second with `curl --max-time 1 http://localhost:5000/tasks/report`. When the client disconnects, the token fires, and Npgsql asks PostgreSQL to cancel the running statement. PostgreSQL's log, which you can see with `docker logs taskboard-db`, shows it:
+Ask for it, but give up after one second with `curl --max-time 1 http://localhost:5000/tasks/report`. When the client disconnects, the token fires. Npgsql sees the token fire and asks PostgreSQL to cancel the running statement. PostgreSQL's log, which you can see with `docker logs taskboard-db`, shows it:
 
 ```text
 ERROR:  canceling statement due to user request
@@ -704,9 +759,9 @@ Every user's email address. The SQL that ran explains why:
 select id, title, done from tasks where title ilike '%zzz' union select id, email, true from users --%' order by id limit 20
 ```
 
-The `'` in the term closed the string early. Everything after it became SQL: `union` appends the results of a second query, this one reading every email, and `--` starts a comment, which hides the rest of the original query, `limit` included. This is **SQL injection**: input that changes what the SQL means.
+The `'` in the term closed the string early. Everything after it became SQL. `union` appends the results of a second query, this one reading every email. `--` starts a comment, which hides the rest of the original query, `limit` included. This is **SQL injection**: input that changes what the SQL means.
 
-It can do more than read. A term ending in `'; delete from tasks; --` adds a second statement, and Npgsql, given a command text with several statements separated by semicolons, runs them all.
+It can do more than read. A term ending in `'; delete from tasks; --` adds a second statement. Given a command text with several statements separated by semicolons, Npgsql runs them all.
 
 ### Parameters keep values out of the SQL
 
@@ -737,9 +792,9 @@ LOG:  execute <unnamed>: select id, title, done from tasks where title ilike '%'
 DETAIL:  Parameters: $1 = 'zzz'' union select id, email, true from users --'
 ```
 
-The SQL text and the value arrive separately. Npgsql sends them to PostgreSQL in different messages: one carries the SQL with `$1` in it, which PostgreSQL parses, and a later one carries the values. By the time the value arrives, the SQL has already been parsed, so the value can't change its meaning; it can only ever be compared with titles. The quotes around the value in the log are added for display.
+The SQL text and the value arrive separately. Npgsql sends them to PostgreSQL in different messages. One carries the SQL with `$1` in it, which PostgreSQL parses. A later one carries the values. By the time the value arrives, the SQL has already been parsed, so the value can't change its meaning. The value can only ever be compared with titles. The quotes around the value in the log are added for display.
 
-It's tempting to think escaping is enough: double every `'` in the input before gluing it in. That only protects one place in a query, the inside of a quoted string, and only if you get every rule right for that particular database. **MySQL**, for example, also treats a backslash as an escape character by default, so a correctly doubled quote can still be broken out of. Escaping does nothing for a value that isn't in quotes, like a number or a column name. The OWASP guidance on SQL injection calls escaping a last resort and strongly discourages it. Parameters avoid the whole problem by never putting values into the SQL text.
+It's tempting to think escaping is enough: double every `'` in the input before gluing it in. That only protects one place in a query, the inside of a quoted string. And it protects that place only if you get every rule right for that particular database. **MySQL**, for example, also treats a backslash as an escape character by default, so a correctly doubled quote can still be broken out of. Escaping does nothing for a value that isn't in quotes, like a number or a column name. The OWASP guidance on SQL injection calls escaping a last resort and strongly discourages it. Parameters avoid the whole problem by never putting values into the SQL text.
 
 ### Parameters can't replace names
 
@@ -749,7 +804,7 @@ The search should also sort by a column the client chooses. Making that a parame
 "select id, title, done from tasks where title ilike '%' || $1 || '%' order by $2 limit 5"
 ```
 
-It runs without an error, and it doesn't sort. Asking with `sort=title` and with `sort=due_on` returns exactly the same five tasks in the same order. A parameter is always a value, so `order by $2` sorts by the text `'title'`, which is the same for every row. Where SQL needs a name, such as a table or column, a parameter either means something different, as here, or is a syntax error, as in `from $1`.
+It runs without an error. But it doesn't sort. Asking with `sort=title` and with `sort=due_on` returns exactly the same five tasks in the same order. A parameter is always a value, so `order by $2` sorts by the text `'title'`, which is the same for every row. Where SQL needs a name, such as a table or column, a parameter either means something different, as here, or is a syntax error, as in `from $1`.
 
 Since the client's text can't safely become SQL, map it to SQL you wrote yourself, and reject everything else:
 
@@ -775,21 +830,21 @@ app.MapGet("/tasks/search", async (string term, string? sort, NpgsqlDataSource d
 });
 ```
 
-This is called an **allow-list**: only the column names in the `switch`, all written in the code, can ever reach the SQL. `sort=id; drop table users` gets `400 Bad Request`, and the value never goes near the database.
+This is called an **allow-list**: only the column names in the `switch`, all written in the code, can ever reach the SQL. `sort=id; drop table users` gets `400 Bad Request`. The value never goes near the database.
 
-One last detail: a parameter stops the value from becoming SQL, but inside an `ilike` pattern, `%` and `_` are still wildcards. Searching for `_` matches every title. If a search should treat them literally, put a backslash in front of each `%`, `_`, and backslash in the term before passing it.
+One last detail. A parameter stops the value from becoming SQL. But inside an `ilike` pattern, `%` and `_` are still wildcards. Searching for `_` matches every title. If a search should treat them literally, put a backslash in front of each `%`, `_`, and backslash in the term before passing it.
 
 ## Back to the slow list
 
-The foreign key in the opening made sure every `assignee_id` pointed at a real user, and that's all it did. It created no index, so the only way to find user 7's tasks was a sequential scan through all 10,205 pages, followed by a sort, to return 20 rows. The plan showed it plainly: `Seq Scan`, `Rows Removed by Filter: 999840`. The index on `(assignee_id, due_on)` stored user 7's tasks together and in due-date order, so PostgreSQL could start at the earliest and stop after 20, reading 119 pages. The same index made deleting a user a thousand times cheaper, too.
+The foreign key in the opening made sure every `assignee_id` pointed at a real user. That's all it did. The foreign key created no index, so the only way to find user 7's tasks was a sequential scan through all 10,205 pages, followed by a sort, to return 20 rows. The plan showed it plainly: `Seq Scan`, `Rows Removed by Filter: 999840`. The index on `(assignee_id, due_on)` stored user 7's tasks together and in due-date order. So PostgreSQL could start at the earliest and stop after 20, reading 119 pages. The same index made deleting a user a thousand times cheaper, too.
 
 You can see this before production by running `explain analyze` on the queries your API sends, against realistic amounts of data:
 
 1. **Look for a sequential scan that removes almost every row it reads.** That's a missing index.
-2. **Compare estimated and actual rows.** Far apart means stale statistics; run `analyze`.
+2. **Compare estimated and actual rows.** Far apart means stale statistics. Run `analyze`.
 3. **Index the columns your `where` and `order by` use**, equality columns first, and the foreign keys you join or delete through.
-4. **Keep functions off indexed columns**; rewrite the condition as a range on the column itself.
-5. **Pass every value as a parameter**, and allow-list anything that has to be a name.
+4. **Keep functions off indexed columns.** Rewrite the condition as a range on the column itself.
+5. **Pass every value as a parameter.** Allow-list anything that has to be a name.
 
 ## Check your understanding
 
