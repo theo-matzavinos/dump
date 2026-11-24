@@ -2,7 +2,7 @@
 title: "The URL is part of your application's state"
 description: "Keep a task list's search, filter, sort, and page in the URL so refresh, copied links, and the Back button all show the same view, using Angular Router input binding and signals."
 pubDate: "2026-10-07T09:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - angular
   - typescript
@@ -10,11 +10,26 @@ audience:
   - frontend
 ---
 
-You choose "Open" in a task list's status filter, and the address changes to `/tasks?status=open`. Then you press Back. The address goes back to `/tasks`, but the list still shows only open tasks, and the filter still says Open. A reload or a link sent to a colleague can go wrong in a similar way and show a different list from the one you were looking at.
+You choose "Open" in a task list's status filter. The address changes to `/tasks?status=open`. Then you press Back. The address goes back to `/tasks`. But the list still shows only open tasks. The filter still says Open. A reload or a link sent to a colleague can go wrong in a similar way and show a different list from the one you were looking at.
 
-This article builds a task list where the address and the screen can't disagree. The finished example is a fixed, in-memory list with a search box, a status filter, sorting, and pages. Opening `/tasks?status=open&q=report&sort=due&page=2` shows page 2 of the open tasks whose titles contain "report", sorted by due day. The task records are hard-coded and there's no backend, so the URL restores settings, not saved records. Loading data from a server, route guards, and deployment configuration are out of scope.
+This article builds a task list where the address and the screen can't disagree. The finished example is a fixed, in-memory list with:
 
-The code uses Angular 22.2.1 and TypeScript 6.0.3 with strict template checking. You'll need basic TypeScript and an Angular CLI project to run it; signals and the router APIs are explained where they first appear. Styling is left out of the examples. The [styling article's shared palette](/dump/blog/frontend-evolution-styling/#define-the-shared-palette-once) shows how to make the list match the rest of the series, the [accessibility article](/dump/blog/accessibility-in-practice/) covers the native controls and status messages used here, and the [forms article](/dump/blog/forms-and-validation/) explains why a form keeps a separate draft.
+- a search box
+- a status filter
+- sorting
+- pages
+
+Opening `/tasks?status=open&q=report&sort=due&page=2` shows page 2 of the open tasks whose titles contain "report", sorted by due day. The task records are hard-coded and there's no backend, so the URL restores settings, not saved records. These are out of scope:
+
+- loading data from a server
+- route guards
+- deployment configuration
+
+The code uses Angular 22.2.1 and TypeScript 6.0.3 with strict template checking. You'll need basic TypeScript and an Angular CLI project to run it. Signals and the router APIs are explained where they first appear. Styling is left out of the examples. Other articles in the series cover the rest:
+
+- the [styling article's shared palette](/dump/blog/frontend-evolution-styling/#define-the-shared-palette-once) for making the list match the rest of the series
+- the [accessibility article](/dump/blog/accessibility-in-practice/) for the native controls and status messages used here
+- the [forms article](/dump/blog/forms-and-validation/) for why a form keeps a separate draft
 
 ## Contents
 
@@ -51,9 +66,9 @@ export class TaskList {
 }
 ```
 
-`inject(ActivatedRoute)` asks Angular for an object describing the current route, and `inject(Router)` asks for the router, which changes the address. `ngOnInit` is a method Angular calls once after it creates the component. `get("status")` returns `null` when the address has no `status`, and `??` then falls back to `"all"`.
+`inject(ActivatedRoute)` asks Angular for an object describing the current route. `inject(Router)` asks for the router, which changes the address. `ngOnInit` is a method Angular calls once after it creates the component. `get("status")` returns `null` when the address has no `status`. `??` then falls back to `"all"`.
 
-It looks right, and most of it works. Choosing Open sets the field and changes the address to `/tasks?status=open`. Opening that address in a new tab runs `ngOnInit`, which reads `status=open`, so the new tab shows open tasks too.
+It looks right. Most of it works. Choosing Open sets the field and changes the address to `/tasks?status=open`. Opening that address in a new tab runs `ngOnInit`, which reads `status=open`, so the new tab shows open tasks too.
 
 Back is where it breaks:
 
@@ -65,7 +80,7 @@ Back is where it breaks:
 
 Earlier versions of the same component often have two more bugs. If `changeStatus` only sets the field and never navigates, the address never contains the filter. A reload starts the application from scratch, so the field's old value is gone. A copied link copies only the address text, not the variables in your browser's memory, so the person who opens it sees all tasks.
 
-All three bugs have the same cause: two places each claim to know the current filter. The address says one thing, and a component field says another. When they disagree, the screen is wrong. The fix is to remove the second place. The URL becomes the only place the filter lives, and the screen reads from it every time the URL changes, whether the change came from a select, a link, a reload, or Back:
+All three bugs have the same cause: two places each claim to know the current filter. The address says one thing, and a component field says another. When they disagree, the screen is wrong. The fix is to remove the second place. The URL becomes the only place the filter lives. The screen reads from it every time the URL changes, whether the change came from a select, a link, a reload, or Back:
 
 ```text
 URL → check the values → controls and visible tasks
@@ -73,7 +88,7 @@ URL → check the values → controls and visible tasks
 user picks an option → ask the router to navigate to the new URL
 ```
 
-The arrow only goes one way. Picking an option doesn't change the screen directly; it changes the URL, and the screen follows the URL.
+The arrow only goes one way. Picking an option doesn't change the screen directly. The choice changes the URL instead. The screen follows the URL.
 
 ## Read the parts of an address
 
@@ -89,17 +104,29 @@ https://example.test/tasks?status=open&q=report&sort=due&page=2#results
 - The **query** starts after `?`. It holds **query parameters**: `name=value` pairs separated by `&`. Here they choose which tasks the list shows. Every value arrives as text, so `page=2` gives you the string `"2"`, not the number 2.
 - The **fragment** starts after `#`. Browsers use it to scroll to an element on the page, such as one with `id="results"`. The browser doesn't send the fragment to the server. This example doesn't use it.
 
-The browser can split an address into these parts, but it doesn't know what they mean to your application. It doesn't know that "open" is a task status or that changing the filter should send you back to page 1. Your code decides that.
+The browser can split an address into these parts. But it doesn't know what they mean to your application. It doesn't know that "open" is a task status or that changing the filter should send you back to page 1. Your code decides that.
 
-Characters such as `&`, `=`, `#`, and spaces have special meaning in an address, so values that contain them need **encoding**: replacing the character with a percent sign and its character code. Suppose the search text is `A&B`. If you glue it onto the address yourself, you get `?q=A&B`, and the browser reads two parameters: `q` with the value `A`, and an empty parameter named `B`. A URL builder writes `?q=A%26B` instead, where `%26` is the encoded `&`. When the application reads the address, it decodes `%26` back to `&`. Angular's router does this encoding and decoding for you as long as you pass values to it as values instead of building the address string yourself.
+Characters such as `&`, `=`, `#`, and spaces have special meaning in an address, so values that contain them need **encoding**: replacing the character with a percent sign and its character code. Suppose the search text is `A&B`. If you glue it onto the address yourself, you get `?q=A&B`. The browser reads that as two parameters: `q` with the value `A`, and an empty parameter named `B`. A URL builder writes `?q=A%26B` instead, where `%26` is the encoded `&`. When the application reads the address, it decodes `%26` back to `&`. Angular's router does this encoding and decoding for you as long as you pass values to it as values instead of building the address string yourself.
 
-A shared address means "use these settings on the data available now". It doesn't freeze the records. In a real application, someone can complete or delete a task, and the same URL then shows different results.
+A shared address means "use these settings on the data available now". It doesn't freeze the records. In a real application, someone can complete or delete a task. The same URL then shows different results.
 
 ## Decide what belongs in the URL
 
-For each piece of state, ask three questions. Should copying the address keep this choice? Should a bookmark restore it next week? Should Back undo it? If the answers are yes, it belongs in the URL.
+For each piece of state, ask three questions:
 
-That works for choices the user has finished. Call those **applied** choices: the user picked an option in a select, followed a page link, or pressed Apply on the search. Text the user is still typing into the search box isn't applied yet.
+- Should copying the address keep this choice?
+- Should a bookmark restore it next week?
+- Should Back undo it?
+
+If the answers are yes, the state belongs in the URL.
+
+That works for choices the user has finished. Call those **applied** choices. The user applied a choice when they:
+
+- picked an option in a select
+- followed a page link
+- pressed Apply on the search
+
+Text the user is still typing into the search box isn't applied yet.
 
 | Kind of state                                            | Where it lives                                 | Why                                                          |
 | -------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
@@ -110,11 +137,30 @@ That works for choices the user has finished. Call those **applied** choices: th
 
 These are judgment calls, not a fixed list. An expanded section can belong in the URL if linking straight to it is useful.
 
-URLs are also visible text. They end up in browser history, server logs, analytics tools, screenshots, and chat messages. Keep secrets, credentials, and sensitive searches out of them. Encoding only makes characters safe to transport; anyone can decode them.
+URLs are also visible text. They end up in:
+
+- browser history
+- server logs
+- analytics tools
+- screenshots
+- chat messages
+
+Keep these out of URLs:
+
+- secrets
+- credentials
+- sensitive searches
+
+Encoding only makes characters safe to transport. Anyone can decode them.
 
 ## Build the smallest working loop
 
-Start with only the status filter. You need four small files: the task data, the task-list component, a root component, and the bootstrap file.
+Start with only the status filter. You need four small files:
+
+- the task data
+- the task-list component
+- a root component
+- the bootstrap file
 
 Save `tasks.ts`. All records are made up and fixed. Due days are written as `YYYY-MM-DD` text, so comparing them as text also sorts them by date.
 
@@ -172,7 +218,7 @@ bootstrapApplication(TaskApp, {
 What to notice:
 
 - The route for `/tasks` shows `TaskList`. The empty path redirects to `/tasks`.
-- `withComponentInputBinding()` tells the router to copy route values, including query parameters, into the routed component's inputs with matching names. With it, `?status=open` sets an input called `status` to `"open"`. When the address has no `status`, the router sets that input to `undefined`. It does this on every navigation, including Back, and including when it keeps the same component object.
+- `withComponentInputBinding()` tells the router to copy route values, including query parameters, into the routed component's inputs with matching names. With it, `?status=open` sets an input called `status` to `"open"`. When the address has no `status`, the router sets that input to `undefined`. The router does this on every navigation, including Back. It does so even when it keeps the same component object.
 
 Save `task-app.ts`. Its `<router-outlet />` is the spot where the router places the component for the current route:
 
@@ -188,11 +234,11 @@ import { RouterOutlet } from "@angular/router";
 export class TaskApp {}
 ```
 
-In the CLI's generated `src/index.html`, replace the root element in `<body>` with `<task-app></task-app>`. Keep its `<base href="/">`; the router uses it to resolve addresses. An application served from a subfolder needs a matching base.
+In the CLI's generated `src/index.html`, replace the root element in `<body>` with `<task-app></task-app>`. Keep its `<base href="/">`. The router uses it to resolve addresses. An application served from a subfolder needs a matching base.
 
 ### Read the URL through signals
 
-The component uses two signal functions. A **signal** is a value you read by calling it like a function, for example `this.status()`. When a template or a `computed` reads a signal, Angular remembers that, and when the signal changes, it recalculates the `computed` and updates the template.
+The component uses two signal functions. A **signal** is a value you read by calling it like a function, for example `this.status()`. When a template or a `computed` reads a signal, Angular remembers that. When the signal changes, Angular recalculates the `computed` and updates the template.
 
 `input()` creates a read-only signal that something outside the component sets. Here the router sets it:
 
@@ -282,15 +328,15 @@ What to notice:
 - `[value]="selectedStatus()"` sets the select from the URL. The select never decides its own value.
 - `#statusSelect` names the select element, so `(change)` can pass its current value to `changeStatus`.
 - `changeStatus` only asks the router to navigate. It doesn't set any field. `navigate` passes `status` as a value, so the router encodes it.
-- `visibleTasks` loops over the fixed records and keeps the ones that match. `@for` repeats the `<li>` for each of them, and `track task.id` tells Angular how to tell tasks apart.
+- `visibleTasks` loops over the fixed records and keeps the ones that match. `@for` repeats the `<li>` for each of them. `track task.id` tells Angular how to tell tasks apart.
 
 Follow one change through the loop:
 
 1. You choose Open. `changeStatus("open")` asks the router to go to `/tasks?status=open`.
-2. The router updates the address, adds a history entry, keeps the same `TaskList`, and sets its `status` input to `"open"`.
-3. `selectedStatus` and `visibleTasks` recalculate, and Angular updates the select and the list.
-4. You press Back. The browser restores `/tasks`. The router sets `status` to `undefined` on the same component, `selectedStatus` becomes `"all"`, and the list shows every task.
-5. You press Forward to return to `/tasks?status=open`, then reload, or paste that address into a new tab. The application starts, the router matches `/tasks?status=open`, creates `TaskList`, and sets `status` to `"open"`.
+2. The router updates the address and adds a history entry. It keeps the same `TaskList` and sets its `status` input to `"open"`.
+3. `selectedStatus` and `visibleTasks` recalculate. Angular updates the select and the list.
+4. You press Back. The browser restores `/tasks`. The router sets `status` to `undefined` on the same component. `selectedStatus` becomes `"all"`, so the list shows every task.
+5. You press Forward to return to `/tasks?status=open` and reload. Or you paste that address into a new tab. The application starts. The router matches `/tasks?status=open` and creates `TaskList`. The router also sets `status` to `"open"`.
 
 That's the whole idea. The component never stores the filter itself, so there's nothing that can go stale.
 
@@ -300,17 +346,23 @@ If you'd rather read the route yourself, `ActivatedRoute` also has `queryParamMa
 
 ## Check every value the URL supplies
 
-The minimal loop trusts the URL more than it should. Anyone can edit an address, open a bookmark from an older version of the app, or paste a link with a typo. Treat query values the way you'd treat a server response: as outside input that needs checking.
+The minimal loop trusts the URL more than it should. Anyone can:
 
-One surprise is repeated keys. `?status=open&status=all` arrives as the array `["open", "all"]`, not a string. The minimal component declared `input<string>()`, but TypeScript can't check what the router puts there at runtime. Writing `this.status() as string` wouldn't help either: `as` only tells the compiler to stop complaining, and at runtime you'd still have an array. That's why the parser below types every raw value as `unknown`. TypeScript then refuses to let you use the value until the code has checked what it is.
+- edit an address
+- open a bookmark from an older version of the app
+- paste a link with a typo
+
+Treat query values the way you'd treat a server response: as outside input that needs checking.
+
+One surprise is repeated keys. `?status=open&status=all` arrives as the array `["open", "all"]`, not a string. The minimal component declared `input<string>()`. But TypeScript can't check what the router puts there at runtime. Writing `this.status() as string` wouldn't help either. `as` only tells the compiler to stop complaining. At runtime you'd still have an array. That's why the parser below types every raw value as `unknown`. TypeScript then refuses to let you use the value until the code has checked what it is.
 
 ### Choose the rules first
 
 The policy is forgiving but visible:
 
 - A missing value isn't an error. It quietly uses the default.
-- A broken value uses the default for that one field only. The other fields keep their values, and a short message says what was changed.
-- Keys the app doesn't know are ignored, and they disappear the next time the app builds a URL.
+- A broken value uses the default for that one field only. The other fields keep their values. A short message says what was changed.
+- Keys the app doesn't know are ignored. They disappear the next time the app builds a URL.
 
 Here's what counts as broken for each key:
 
@@ -325,7 +377,7 @@ Any key that appears more than once is broken too, even if the values agree.
 
 "Too large" means beyond JavaScript's **safe integers**: the whole numbers a JavaScript number can store exactly. The largest is `Number.MAX_SAFE_INTEGER`, 9,007,199,254,740,991. Past it, nearby numbers can't be told apart, so `9007199254740992` and `9007199254740993` become the same number.
 
-The search rule needs encoding to explain. `q=re%0Aport` decodes to "re", a line break, and "port": `%0A` is the encoded line feed, and `%0D` is the encoded carriage return. The search box is a single-line text input, and when code sets its value, the browser removes line breaks. So the box would show `report` while the filter searched for text with a line break in it. Rejecting line breaks keeps the box and the filter in agreement.
+The search rule needs encoding to explain. `q=re%0Aport` decodes to "re", a line break, and "port": `%0A` is the encoded line feed. `%0D` is the encoded carriage return. The search box is a single-line text input. When code sets its value, the browser removes line breaks. So the box would show `report` while the filter searched for text with a line break in it. Rejecting line breaks keeps the box and the filter in agreement.
 
 ### Write the parser
 
@@ -428,10 +480,10 @@ export function interpretView(raw: RawView): InterpretedView {
 
 What to notice:
 
-- `view` starts with every default, and each field only changes when its value passes.
+- `view` starts with every default. Each field only changes when its value passes.
 - The search is trimmed first, so line breaks at the very ends are simply removed. `/[\r\n]/` then looks for a carriage return or line feed left inside the text.
 - `/^[1-9]\d*$/` means "a digit from 1 to 9, then any number of digits, and nothing else". It rejects `0`, `01`, `-1`, `1.5`, and `1e2`.
-- `Number(page)` alone isn't enough. `Number("")` is `0`, and `Number("1e2")` is `100`, so converting text to a number isn't the same as checking it. `Number.isSafeInteger` then rejects numbers that are too large.
+- `Number(page)` alone isn't enough. `Number("")` is `0`. `Number("1e2")` is `100`. So converting text to a number isn't the same as checking it. `Number.isSafeInteger` then rejects numbers that are too large.
 
 Last, the function that turns a view back into query values:
 
@@ -456,11 +508,11 @@ export function viewQuery(view: ViewState): Record<string, string> {
 }
 ```
 
-`viewQuery` takes a checked `ViewState`, so it only ever writes the four supported keys. It leaves out defaults, which keeps addresses short: the default view is plain `/tasks`. It returns values for the router to encode. Pass the search text as it is. If you encode it yourself first, the router encodes it again, and `A%26B` becomes `A%2526B`.
+`viewQuery` takes a checked `ViewState`, so it only ever writes the four supported keys. It leaves out defaults, which keeps addresses short: the default view is plain `/tasks`. It returns values for the router to encode. Pass the search text as it is. If you encode it yourself first, the router encodes it again. So `A%26B` becomes `A%2526B`.
 
-The router can also change how an address is spelled without changing its values. On the first navigation, for example, it rewrites `page=%30` as `page=0` (`%30` is the encoded `0`) and `q=report+outline` as `q=report%20outline`, because a `+` in a query means a space. The parser sees the same decoded values either way.
+The router can also change how an address is spelled without changing its values. On the first navigation, for example, it rewrites `page=%30` as `page=0` (`%30` is the encoded `0`). It also rewrites `q=report+outline` as `q=report%20outline`, because a `+` in a query means a space. The parser sees the same decoded values either way.
 
-The [API-responses article](/dump/blog/api-responses-to-ui-models/#checking-the-response-at-runtime) applies the same idea to JSON from a server: declaring a type doesn't check the data, so outside values go through a check before the app uses them.
+The [API-responses article](/dump/blog/api-responses-to-ui-models/#checking-the-response-at-runtime) applies the same idea to JSON from a server. Declaring a type doesn't check the data, so outside values go through a check before the app uses them.
 
 ## Filter, sort, and paginate the tasks
 
@@ -521,13 +573,13 @@ What to notice:
 - The search is a simple case-insensitive "title contains this text" check.
 - `localeCompare` returns `0` when two titles or dates are equal. `||` then falls back to the ID difference, so ties always sort the same way.
 - Pages are cut **after** filtering and sorting, three tasks per page.
-- A valid page can still be past the last page, such as `page=500`. The function keeps that page and returns an empty list, so the screen can say so and offer a link back to page 1. It doesn't quietly show page 1 while the address says 500.
+- A valid page can still be past the last page, such as `page=500`. The function keeps that page and returns an empty list, so the screen can say so and offer a link back to page 1. The screen doesn't quietly show page 1 while the address says 500.
 
 ## Keep a search draft next to the applied search
 
-The status select applies a choice as soon as you pick it. The search box can't work that way. If every keystroke navigated, typing "report" would create history entries for "r", "re", "rep", and so on. So the box holds a **draft**, and only Apply puts the search into the URL.
+The status select applies a choice as soon as you pick it. The search box can't work that way. If every keystroke navigated, typing "report" would create history entries for "r", "re", "rep", and so on. So the box holds a **draft**. Only Apply puts the search into the URL.
 
-The draft needs to follow the applied search: when Back changes the URL's `q`, the box should show the restored search. But it shouldn't lose what you're typing when only the status or sort changes. `linkedSignal` handles both. In this snippet, `this.view()` is the checked `ViewState` that the full component builds from the URL in the next section:
+The draft needs to follow the applied search. When Back changes the URL's `q`, the box should show the restored search. But the box shouldn't lose what you're typing when only the status or sort changes. `linkedSignal` handles both. In this snippet, `this.view()` is the checked `ViewState` that the full component builds from the URL in the next section:
 
 ```ts
 readonly searchDraft = linkedSignal<string, string>({
@@ -541,7 +593,7 @@ readonly searchDraft = linkedSignal<string, string>({
 });
 ```
 
-A `linkedSignal` is a signal you can write with `.set()`, like a variable, that also recalculates when its `source` changes. Here `source` is the applied search from the URL. Each time it recalculates, `computation` receives the new `q` and `previous`, which holds the old source in `previous.source` and the signal's current value in `previous.value`. The first time, there's no previous value, so `previous` is `undefined`. `previous?.source` handles that: `?.` reads `source` only when `previous` exists, and gives `undefined` otherwise instead of throwing an error.
+A `linkedSignal` is a signal you can write with `.set()`, like a variable, that also recalculates when its `source` changes. Here `source` is the applied search from the URL. Each time it recalculates, `computation` receives the new `q` and `previous`. `previous` holds the old source in `previous.source` and the signal's current value in `previous.value`. The first time, there's no previous value, so `previous` is `undefined`. `previous?.source` handles that. `?.` reads `source` only when `previous` exists. Otherwise it gives `undefined` instead of throwing an error.
 
 The equality check matters because the computation can run even when `q` didn't change. `view()` recalculates whenever any query value changes, so picking a new status reruns the computation with the same `q`. In that case the function returns `previous.value`, which is your unfinished text.
 
@@ -549,15 +601,21 @@ Here's the policy as one walk-through, starting from `/tasks?q=report`:
 
 1. The box shows "report".
 2. You type until the box says "report fig", without pressing Apply. The URL and the list don't change.
-3. You pick Open. The URL gets `status=open`, but `q` is still `report`, so the box keeps "report fig".
-4. You press Apply. The URL's `q` becomes `report fig`, and the box keeps showing it.
+3. You pick Open. The URL gets `status=open`. But `q` is still `report`, so the box keeps "report fig".
+4. You press Apply. The URL's `q` becomes `report fig`. The box keeps showing it.
 5. You press Back. The URL's `q` is `report` again, so the box resets to "report".
 
-The box keeps unfinished text while the applied search stays the same, and it resets to the applied search whenever that changes. Drafts aren't saved per history entry, so going Forward again doesn't bring back text you never applied.
+The box keeps unfinished text while the applied search stays the same. The box resets to the applied search whenever that search changes. Drafts aren't saved per history entry, so going Forward again doesn't bring back text you never applied.
 
 ## Build the full task list
 
-The full component combines the pieces: the parser, the task results, and the search draft. It's long, so it's shown in slices here, with the complete file at the end of this section.
+The full component combines three pieces:
+
+- the parser
+- the task results
+- the search draft
+
+The component is long, so it's shown in slices here. The complete file is at the end of this section.
 
 ### Read the URL into one checked view
 
@@ -647,7 +705,7 @@ All navigation goes through one method:
 }
 ```
 
-`signal("")` creates a writable signal with a starting value; `.set()` changes it.
+`signal("")` creates a writable signal with a starting value. `.set()` changes it.
 
 `router.navigate` returns a **Promise**: an object that delivers its result later. `await` pauses this method until the router finishes, while the page stays responsive. The result is `true` when navigation succeeded and `false` when it didn't happen, for example when the new address is the same as the current one. Nothing on screen changes until the router sets the new inputs, because the screen only ever reads the URL. `replaceUrl` is covered in the [history section](#make-history-describe-meaningful-steps).
 
@@ -719,7 +777,15 @@ The two selects follow the same pattern as the minimal loop, now reading from `v
 </section>
 ```
 
-The parser's messages appear here. `role="status"` makes screen readers announce new text in the element without moving focus, and `aria-atomic="true"` makes them read the whole element instead of only the changed part. "Clean up URL" navigates to the address of the checked view, which drops broken values, unknown keys, and defaults. Its second argument, `true`, sets `replaceUrl`.
+The parser's messages appear here. `role="status"` makes screen readers announce new text in the element without moving focus. `aria-atomic="true"` makes them read the whole element instead of only the changed part.
+
+"Clean up URL" navigates to the address of the checked view. That address leaves out:
+
+- broken values
+- unknown keys
+- defaults
+
+The `navigate` call's second argument, `true`, sets `replaceUrl`.
 
 ### Show the results and page links
 
@@ -769,8 +835,11 @@ What to notice:
 - `{{ task.title }}` and `{{ view().q }}` insert text, not HTML. Task 10's `<strong>` shows up as literal angle brackets.
 - An empty search result and a page past the end get different messages. A page past the end offers "First page", which navigates to page 1 instead of quietly showing it.
 - `[attr.datetime]` sets the `<time>` element's `datetime` attribute, which gives the due day in a machine-readable form.
-- The page links are real `<a>` elements with `RouterLink`, and `[queryParams]` supplies each link's query values from `pageQuery`. Angular fills in their `href` and handles clicks inside the app, so people can still copy them, open them in a new tab, or follow them with the Enter key. A clickable `<div>` can't do any of that.
-- "Reset view" goes to plain `/tasks`. The router sets all four inputs to `undefined`, and the parser falls back to every default.
+- The page links are real `<a>` elements with `RouterLink`. `[queryParams]` supplies each link's query values from `pageQuery`. Angular fills in their `href` and handles clicks inside the app. Unlike a clickable `<div>`, the links still let people:
+  - copy them
+  - open them in a new tab
+  - follow them with the Enter key
+- "Reset view" goes to plain `/tasks`. The router sets all four inputs to `undefined`. The parser falls back to every default.
 
 <details>
 <summary>The complete <code>task-list.ts</code></summary>
@@ -962,37 +1031,79 @@ A router can change history in two ways:
 - **Push** adds a new entry. Use it for a choice the user would want Back to undo, such as a new filter.
 - **Replace** overwrites the current entry. Use it when the address changes but the view doesn't, such as cleaning up a misspelled address.
 
-`router.navigate` pushes by default. `replaceUrl: true` makes it replace. That's why "Clean up URL" passes `true`: it changes `?status=open&page=01&color=red` into `?status=open`, which shows the same list, so Back shouldn't stop at the misspelled version. "First page" is a normal link that pushes, because moving from page 500 to page 1 is a real change of view.
+`router.navigate` pushes by default. `replaceUrl: true` makes it replace. That's why "Clean up URL" passes `true`. The button changes `?status=open&page=01&color=red` into `?status=open`, which shows the same list. So Back shouldn't stop at the misspelled version. "First page" is a normal link that pushes, because moving from page 500 to page 1 is a real change of view.
 
 When you press Back or Forward, Angular's router notices the address change and runs the same steps as any other navigation, including setting the component's inputs. So the component needs no extra code for history.
 
-The browser can also store a value with each history entry, called `history.state`, and routers use it for extra navigation details. It isn't part of the address. A copied link, a bookmark, or a new tab can't bring it back, so shareable choices such as filters shouldn't depend on it.
+The browser can also store a value with each history entry, called `history.state`. Routers use it for extra navigation details. `history.state` isn't part of the address, so none of these can bring it back:
 
-One more requirement sits outside the app. When you reload `/tasks?status=open`, the browser asks the server for `/tasks`, not for `/`. The server has to answer that request with the application's `index.html`, or the reload shows the server's 404 page before Angular even starts, while links inside the app keep working. The [Angular deployment guide](https://angular.dev/tools/cli/deployment#routed-apps-must-fall-back-to-indexhtml) shows how to configure common servers. `ng serve` already does this during development.
+- a copied link
+- a bookmark
+- a new tab
+
+That's why shareable choices such as filters shouldn't depend on it.
+
+One more requirement sits outside the app. When you reload `/tasks?status=open`, the browser asks the server for `/tasks`, not for `/`. The server has to answer that request with the application's `index.html`. Otherwise the reload shows the server's 404 page before Angular even starts. Links inside the app still keep working. The [Angular deployment guide](https://angular.dev/tools/cli/deployment#routed-apps-must-fall-back-to-indexhtml) shows how to configure common servers. `ng serve` already does this during development.
 
 ## Check refresh, Back, and copied links
 
 An address is only shareable if every way of reaching it shows the same view. Run the app and check each one:
 
-1. **Direct entry:** open `/tasks?status=open&q=report&sort=due&page=2`. The status says Open, the sort says Due day, the summary shows the applied search "report", and the list shows tasks 4, 5, and 6. Eight open tasks contain "report", so there are three pages.
+1. **Direct entry:** open `/tasks?status=open&q=report&sort=due&page=2`. Check that:
+   - the status says Open
+   - the sort says Due day
+   - the summary shows the applied search "report"
+   - the list shows tasks 4, 5, and 6
+   - there are three pages, because eight open tasks contain "report"
 2. **New tab and reload:** open the same address in a new tab, then reload. The same settings and tasks appear.
-3. **Draft and Apply:** type in the search box without applying. The address, list, and history don't change. Press Enter: the address gets the trimmed search and loses `page`. Pressing Enter again with the same text doesn't add a history entry.
-4. **Selects and page links:** from page 2, change the status or sort. The page resets to 1 and the applied search stays. Follow Next, Previous, and First page, and check that each link's address, shown when you hover or copy it, matches where it goes.
-5. **Back and Forward:** step back through those changes. At every step, the address, the selects, the summary, and the list agree. The search box follows the draft policy from the walk-through.
-6. **Removed values:** from a filtered address, follow Reset view. All four settings return to their defaults without a page reload.
-7. **Broken values:** try `status=Open`, `status=open&status=all`, and pages `0`, `01`, `1e2`, and `9007199254740992`. Each broken field shows its default and a message, and the other fields keep their values. Try `q=re%0Aport`: the search box and the applied search in the summary are both empty. Then press Clean up URL. The address loses the broken values, the messages disappear, and Back skips the old version.
-8. **Special characters:** apply the search `A&B + café ✓ <strong>report</strong>`. The address encodes it as one `q` value, and reloading or copying the link brings back the same text. Task 10 matches, and its title shows the literal `<strong>` tags.
-9. **Empty and past-the-end pages:** search for `zzz` and open `page=500`. The first says no tasks match; the second says the page is past the end and offers First page.
+3. **Draft:** type in the search box without applying. Check that these don't change:
+   - the address
+   - the list
+   - the history
+4. **Apply:** press Enter. The address gets the trimmed search and loses `page`. Pressing Enter again with the same text doesn't add a history entry.
+5. **Selects and page links:** from page 2, change the status or sort. The page resets to 1. The applied search stays. Follow each of these links, and check that its address, shown when you hover or copy it, matches where it goes:
+   - Next
+   - Previous
+   - First page
+6. **Back and Forward:** step back through those changes. The search box follows the draft policy from the walk-through. At every step, these agree:
+   - the address
+   - the selects
+   - the summary
+   - the list
+7. **Removed values:** from a filtered address, follow Reset view. All four settings return to their defaults without a page reload.
+8. **Broken values:** each broken field shows its default and a message. The other fields keep their values. Try:
+   - `status=Open`
+   - `status=open&status=all`
+   - page `0`
+   - page `01`
+   - page `1e2`
+   - page `9007199254740992`
+   - `q=re%0Aport`, which leaves the search box and the applied search in the summary both empty
+9. **Clean up URL:** from the last broken address, press Clean up URL. Check that:
+   - the address loses the broken values
+   - the messages disappear
+   - Back skips the old version
+10. **Special characters:** apply the search `A&B + café ✓ <strong>report</strong>`. Check that:
+    - the address encodes it as one `q` value
+    - reloading or copying the link brings back the same text
+    - task 10 matches
+    - task 10's title shows the literal `<strong>` tags
+11. **Empty and past-the-end pages:** search for `zzz` and open `page=500`. The first says no tasks match. The second says the page is past the end and offers First page.
 
 ## What fixed the three bugs
 
 The opening bugs all came from a component field that held its own copy of the filter.
 
 - **Back** now works because the router sets the component's inputs on every navigation, even when it keeps the same component. Nothing reads the address only once in `ngOnInit`, so nothing goes stale.
-- **Reload** works because the filter lives in the address, and the address survives a reload. The router reads it again when the application starts.
+- **Reload** works because the filter lives in the address, which survives a reload. The router reads it again when the application starts.
 - **Copied links** work because the address holds every applied choice, encoded by the router so it arrives intact.
 
-The rest makes that loop safe to rely on: a parser that treats query values as outside input, a page reset when the filter changes, a search draft that never navigates on its own, and replace instead of push when only the spelling of the address changes.
+The rest makes that loop safe to rely on:
+
+- a parser that treats query values as outside input
+- a page reset when the filter changes
+- a search draft that never navigates on its own
+- replace instead of push when only the spelling of the address changes
 
 ## Closing check
 
