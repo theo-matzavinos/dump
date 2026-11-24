@@ -2,7 +2,7 @@
 title: "What actually changes when you change a variable?"
 description: "Follow a task through assignment, mutation, copying, and callbacks to understand which values are independent and which objects are still shared."
 pubDate: "2026-10-02T10:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - javascript
   - typescript
@@ -11,13 +11,26 @@ audience:
   - frontend
 ---
 
-You click a task in a list to select it. A side panel opens, and you change the task's title there. Then you click Cancel, and the list already shows the new title, even though you never saved anything.
+You click a task in a list to select it. A side panel opens. You change the task's title there. Then you click Cancel. The list already shows the new title, even though you never saved anything.
 
 Selecting the task didn't make a copy. The list and the panel were holding the same object the whole time, so an edit through one was an edit for both. This article is about telling those situations apart: when a variable gives you your own copy of something, and when it gives you access to something other code is using too.
 
-You'll need basic JavaScript to follow along: variables, objects, and functions. The examples use the task data behind the task form from [HTML, the DOM, and events](/dump/blog/html-dom-and-events/), but there's no new page to build. The last section connects the same rules to Angular signals and component inputs, using Angular 22.2.
+You'll need basic JavaScript to follow along:
 
-To try a JavaScript example, open your browser's developer tools, select **Console**, paste the block, and run it. Reload the page between examples so each one starts fresh. `console.log(...)` prints the values you pass it, and comments starting with `//` show what you should see. The Angular section's examples are TypeScript for an Angular project instead, and that section says how to run them.
+- variables
+- objects
+- functions
+
+The examples use the task data behind the task form from [HTML, the DOM, and events](/dump/blog/html-dom-and-events/). But there's no new page to build. The last section connects the same rules to Angular signals and component inputs, using Angular 22.2.
+
+To try a JavaScript example:
+
+1. Open your browser's developer tools.
+2. Select **Console**.
+3. Paste the block.
+4. Run it.
+
+Reload the page between examples so each one starts fresh. `console.log(...)` prints the values you pass it. Comments starting with `//` show what you should see. The Angular section's examples are TypeScript for an Angular project instead. That section says how to run them.
 
 ## Contents
 
@@ -42,11 +55,17 @@ title = "Read the CSS article";
 console.log(title); // Read the CSS article
 ```
 
-`let` creates a binding you can assign a different value to later. The second assignment changes which string `title` gives you. The first string still exists, unchanged; `title` just doesn't lead to it anymore.
+`let` creates a binding you can assign a different value to later. The second assignment changes which string `title` gives you. The first string still exists, unchanged. `title` just doesn't lead to it anymore.
 
 ### Some values can't be edited in place
 
-Numbers, strings, and the booleans `true` and `false` are **primitive values**. Primitive values are immutable: once one exists, its contents never change.
+These are **primitive values**:
+
+- numbers
+- strings
+- the booleans `true` and `false`
+
+Primitive values are immutable: once one exists, its contents never change.
 
 For example, asking a string for an uppercase version gives you a second string:
 
@@ -60,7 +79,7 @@ console.log(uppercaseTitle); // READ THE DOM ARTICLE
 
 `toUpperCase()` returns new text and leaves the original alone. You can keep the result in another variable, as here, or assign it to a variable declared with `let`.
 
-Objects work differently. An object holds named **properties**, and you can change them. The braces below create an object: `title` is a property name, and the string after the colon is its value.
+Objects work differently. An object holds named **properties**. You can change them. The braces below create an object. `title` is a property name. The string after the colon is its value.
 
 ### What const protects
 
@@ -71,7 +90,7 @@ task.title = "Read the CSS article";
 console.log(task.title); // Read the CSS article
 ```
 
-The dot in `task.title` selects the object's `title` property, and the assignment changes that property. The variable `task` still leads to the same object, so `const` allows it.
+The dot in `task.title` selects the object's `title` property. The assignment changes that property. The variable `task` still leads to the same object, so `const` allows it.
 
 Giving the variable a different value is another operation. This example fails on purpose:
 
@@ -81,9 +100,13 @@ const task = { title: "Read the DOM article" };
 task = { title: "Read the CSS article" }; // TypeError: cannot reassign const
 ```
 
-So `const` stops you from reassigning the variable, and that's all it does. The object's properties stay editable.
+So `const` stops you from reassigning the variable. That's all it does. The object's properties stay editable.
 
-Arrays are objects too. An array holds values in numbered positions, and you can change those positions, add to them, and remove them.
+Arrays are objects too. An array holds values in numbered positions. You can:
+
+- change those positions
+- add to them
+- remove them
 
 ## Assigning an object shares it
 
@@ -135,7 +158,7 @@ Changing an existing object is called **mutation**. There's one object before th
 
 People describe this as a **shared reference**: two values that lead to the same object. The arrows show that relationship, not how the browser lays things out in memory.
 
-Notice that `selectedTask` leads to the object, not to the variable `task`. That difference shows up in the next example.
+Notice that `selectedTask` leads to the object, not to the variable `task`. That difference matters as soon as one of the variables is reassigned.
 
 ### Reassigning changes only one variable
 
@@ -159,9 +182,9 @@ task ───────────→ object A { title: "Read the DOM articl
 selectedTask ───→ object B { title: "Write the values article" }
 ```
 
-Only `selectedTask` changed where it leads. `task` still leads to object A, and object A wasn't edited.
+Only `selectedTask` changed where it leads. `task` still leads to object A. Object A wasn't edited.
 
-**Assignment copies the value, and for an object that value is access to the same object.** You only get a second object when some code creates one.
+**Assignment copies the value. For an object, that value is access to the same object.** You only get a second object when some code creates one.
 
 ## Follow the value through a function call
 
@@ -239,9 +262,9 @@ console.log(task.id); // 1
 console.log(task.done); // true
 ```
 
-`return` hands the new object back as the call's result, and the assignment outside the function replaces the caller's value.
+`return` hands the new object back as the call's result. The assignment outside the function replaces the caller's value.
 
-Both styles are fine; the bug is surprise. If a function edits the object you hand it, its name should say so, like `completeTask(task)`. If it returns a new one, like `makeCompletedTask(task)`, the caller has to use the result.
+Both styles are fine. The bug is surprise. If a function edits the object you hand it, its name should say so, like `completeTask(task)`. If it returns a new one, like `makeCompletedTask(task)`, the caller has to use the result.
 
 ## Compare objects by identity or by contents
 
@@ -260,7 +283,7 @@ console.log(task.title === fetchedTask.title); // true
 
 `===` is JavaScript's strict equality operator. For two objects, it asks whether both values lead to the **same object**. It doesn't look at their properties.
 
-Each `{ ... }` expression creates its own object, and `selectedTask = task` didn't create one:
+Each `{ ... }` expression creates its own object. `selectedTask = task` didn't create one:
 
 ```text
 task ──────────┐
@@ -280,7 +303,7 @@ A task freshly loaded from a server can be the same task in the app without bein
 
 ## A shallow copy still shares nested objects
 
-Suppose a task has an owner, and you want a draft of it to edit. The syntax `{ ...task }` is called **object spread**: it creates a new object and copies each of `task`'s properties into it.
+Suppose a task has an owner. You want a draft of it to edit. The syntax `{ ...task }` is called **object spread**: it creates a new object and copies each of `task`'s properties into it.
 
 ```js
 const task = {
@@ -300,7 +323,7 @@ console.log(task.owner.name); // Sam
 console.log(draft.owner.name); // Sam
 ```
 
-The draft is a new object, but the value it copied for `owner` is access to the same owner object:
+The draft is a new object. But the value it copied for `owner` is access to the same owner object:
 
 ```text
 task  ───→ object A ── owner ──┐
@@ -310,11 +333,11 @@ draft ───→ object B ── owner ──┘
 
 This is a **shallow copy**: the outer object is new, but objects inside it are still shared with the original.
 
-So setting `draft.title` changes a property on object B, and the original task keeps its title. Setting `draft.owner.name` follows the shared `owner` value and changes the one owner object that both tasks lead to.
+So setting `draft.title` changes a property on object B. The original task keeps its title. Setting `draft.owner.name` follows the shared `owner` value and changes the one owner object that both tasks lead to.
 
 ### A new array can still contain the original task objects
 
-Array spread, `[...tasks]`, creates a new array with the same elements, and it shares in the same way:
+Array spread, `[...tasks]`, creates a new array with the same elements. It shares in the same way:
 
 ```js
 const task = { id: 1, done: false };
@@ -333,9 +356,13 @@ console.log(tasks.length); // 1
 console.log(copiedTasks.length); // 2
 ```
 
-The brackets create an array. `[0]` reads its first element, `push(...)` adds an element to the end, and `length` is the number of elements.
+The brackets create an array. The example also uses:
 
-The two arrays are separate objects, so pushing onto one leaves the other at one element. But their first elements are the same task object, so editing that task shows up through both arrays. Copying an array copies its list of values; it doesn't copy the objects those values lead to.
+- `[0]`, which reads the array's first element
+- `push(...)`, which adds an element to the end
+- `length`, the number of elements
+
+The two arrays are separate objects, so pushing onto one leaves the other at one element. But their first elements are the same task object, so editing that task shows up through both arrays. Copying an array copies its list of values. It doesn't copy the objects those values lead to.
 
 ### Copy the path that must be independent
 
@@ -378,15 +405,15 @@ object B ── labels ──┘
 
 This copied only the path to the property being changed. `labels` is still shared. If the draft should allow label edits too, that array needs its own copy as well.
 
-Sharing isn't a problem by itself. Shared data that nobody edits is fine, and it saves copying. The bug is an editable draft that turns out to share something with the saved task.
+Sharing isn't a problem by itself. Shared data that nobody edits is fine. It saves copying. The bug is an editable draft that turns out to share something with the saved task.
 
 ### What const, readonly, and Object.freeze protect
 
 You might hope one of these keywords would stop the accidental edits. Each one protects less than its name suggests:
 
 - **`const`** stops you from reassigning the variable. The object's properties stay editable.
-- **TypeScript's `readonly`**, as in `readonly owner: Owner`, makes the type checker reject code that reassigns that property. It's a compile-time check only; the running JavaScript has no lock, and `task.owner.name` is still writable.
-- **`Object.freeze(task)`** blocks changes to the task's own properties while the code runs: assignments are ignored, or throw an error in strict-mode code such as modules. But it's shallow, so `task.owner` is a separate object and stays editable.
+- **TypeScript's `readonly`**, as in `readonly owner: Owner`, makes the type checker reject code that reassigns that property. It's a compile-time check only. The running JavaScript has no lock. `task.owner.name` is still writable.
+- **`Object.freeze(task)`** blocks changes to the task's own properties while the code runs. Assignments are ignored, or throw an error in strict-mode code such as modules. But `Object.freeze` is shallow, so `task.owner` is a separate object and stays editable.
 - **Spreading** gives you a new object, one level deep.
 
 None of them reach nested objects automatically. If an edit has to stay isolated, copy the path to it.
@@ -397,7 +424,7 @@ A function can use variables from the code around where it was written. It reads
 
 ### Read the selection when the function runs
 
-The function below is an **arrow function**, a short way to write a function. `() => { ... }` creates a function with no parameters, and `return` gives back its result when it's called.
+The function below is an **arrow function**, a short way to write a function. `() => { ... }` creates a function with no parameters. `return` gives back its result when it's called.
 
 ```js
 let selectedTask = { title: "Read the DOM article" };
@@ -416,13 +443,13 @@ console.log(readSelectedTitle()); // Read the CSS article
 There are two separate moments:
 
 1. Creating the function gives it access to the surrounding `selectedTask` variable.
-2. Calling the function runs its body, reads that variable's current value, and then reads that object's title.
+2. Calling the function runs its body. The call reads that variable's current value, and then reads that object's title.
 
 `selectedTask` was reassigned between the calls, so the second call reaches the new object.
 
-**Scope** is where a name can be used. JavaScript decides which variable a name refers to by where the function was written, not by who calls it; that rule is called **lexical scope**. A function that keeps access to the variables around where it was written is called a **closure**.
+**Scope** is where a name can be used. JavaScript decides which variable a name refers to by where the function was written, not by who calls it. That rule is called **lexical scope**. A function that keeps access to the variables around where it was written is called a **closure**.
 
-A **callback** is a function you hand to other code to call later, such as an event listener. Passing `readSelectedTitle` as a callback changes nothing: it still reads `selectedTask` when its body runs, whenever that is. These examples call the functions directly so the order is easy to follow.
+A **callback** is a function you hand to other code to call later, such as an event listener. Passing `readSelectedTitle` as a callback changes nothing. The function still reads `selectedTask` when its body runs, whenever that is. These examples call the functions directly so the order is easy to follow.
 
 ### Save a particular task on purpose
 
@@ -451,7 +478,7 @@ console.log(titleForLater); // Read the DOM article
 The three reads mean different things:
 
 - `selectedTask.title` follows the current selection.
-- `taskForLater.title` follows the particular object saved earlier. Changing the selection doesn't move `taskForLater`, but edits to that saved object still show up.
+- `taskForLater.title` follows the particular object saved earlier. Changing the selection doesn't move `taskForLater`. But edits to that saved object still show up.
 - `titleForLater` is the string as it was. Editing the object's title later doesn't change it.
 
 ```text
@@ -464,7 +491,7 @@ titleForLater ──→ "Read the DOM article"
 
 Saving the object isn't the same as saving what it looked like. If you need the title as it was when the user clicked, save the title, or a copy of the task, at that moment.
 
-Neither behavior is right in general. "Use whatever is selected when this runs" and "finish the job for the task it started with" are two different requirements, and the code should match the one you have.
+Neither behavior is right in general. "Use whatever is selected when this runs" and "finish the job for the task it started with" are two different requirements. The code should match the one you have.
 
 ### A returned function keeps its variables
 
@@ -490,18 +517,18 @@ console.log(readTitle()); // Read the CSS article
 
 ## Connect the model to Angular
 
-Angular runs on the same JavaScript, so everything above still applies: a parent component and a child component can share one task object, and a spread copy still shares its owner.
+Angular runs on the same JavaScript, so everything above still applies. A parent component and a child component can share one task object. A spread copy still shares its owner.
 
 You'll need to know what a component and its template are for this section. A **signal** is an Angular object that holds one value and notices when you give it a new one:
 
 - `signal(...)` creates one with a starting value. Calling it, such as `task()`, reads the current value.
 - `.set(...)` gives it a new value.
 - `.update(...)` calls your function with the current value and stores whatever the function returns.
-- `computed(...)` creates a value calculated from other signals. It remembers its last answer, and only reruns when a signal it read gets a new value.
+- `computed(...)` creates a value calculated from other signals. It remembers its last answer. It only reruns when a signal it read gets a new value.
 
 ### Signals compare values with Object.is
 
-When you give a signal a value, it checks whether that value is different from the one it holds. By default it uses `Object.is(oldValue, newValue)`, a JavaScript equality test that works like `===` for objects: it asks whether both values lead to the same object, and ignores their properties. (It only differs from `===` for two special numbers: `Object.is(NaN, NaN)` is true, and `Object.is(0, -0)` is false.)
+When you give a signal a value, it checks whether that value is different from the one it holds. By default, it uses `Object.is(oldValue, newValue)`, a JavaScript equality test that works like `===` for objects. For objects, `Object.is` asks whether both values lead to the same object, and ignores their properties. (It only differs from `===` for two special numbers: `Object.is(NaN, NaN)` is true, and `Object.is(0, -0)` is false.)
 
 So writing the same object back into a signal doesn't count as a change, even if you edited the object in between. To see it, paste this at the top of `src/main.ts` in an Angular project and check the browser console. `signal` and `computed` work anywhere, not just inside components.
 
@@ -537,17 +564,17 @@ console.log(title()); // Read the CSS article: recomputed after replacement.
 Follow the operations one by one:
 
 1. The first `title()` read runs the calculation and remembers the original string.
-2. `task().title = ...` mutates the object inside the signal without giving the signal a new value. Reading `task().title` directly shows the edit, but `title` has no reason to rerun, so it returns its remembered answer.
-3. `task.set(task())` writes the same object back. `Object.is` says it's the same value, so this isn't a change either, and `title` still doesn't rerun.
-4. `update` returns a new object. That's a different value, so the signal counts it as a change, and the next `title()` read recalculates.
+2. `task().title = ...` mutates the object inside the signal without giving the signal a new value. Reading `task().title` directly shows the edit. But `title` has no reason to rerun, so it returns its remembered answer.
+3. `task.set(task())` writes the same object back. `Object.is` says it's the same value, so this isn't a change either. `title` still doesn't rerun.
+4. `update` returns a new object. That's a different value, so the signal counts it as a change. The next `title()` read recalculates.
 
-The new object from step 4 still shares its `owner` with the old one, exactly like the shallow copy earlier. Signals can also be given a custom equality function, but this article sticks to the default.
+The new object from step 4 still shares its `owner` with the old one, exactly like the shallow copy earlier. Signals can also be given a custom equality function. But this article sticks to the default.
 
-So editing an object changes the data, but only giving the signal a new value tells the things that read it, like `title`, to recalculate.
+So editing an object changes the data. But only giving the signal a new value tells the things that read it, like `title`, to recalculate.
 
 ### Inputs receive the same object
 
-Component inputs follow the same rule. Here's a child component that receives a task through an input and shows a summary of it. `input.required<Task>()` declares an input the parent must supply, and the child reads it like a signal, with `task()`. The backticks in `summary` make a template literal: a string where `${...}` inserts a value.
+Component inputs follow the same rule. Here's a child component that receives a task through an input and shows a summary of it. `input.required<Task>()` declares an input the parent must supply. The child reads it like a signal, with `task()`. The backticks in `summary` make a template literal: a string where `${...}` inserts a value.
 
 ```ts
 import { Component, computed, input } from "@angular/core";
@@ -571,7 +598,7 @@ export class TaskSummary {
 }
 ```
 
-The parent holds the selected task in a signal and has two ways to rename it. `imports: [TaskSummary]` lets its template use `<task-summary>`, and `[task]="selectedTask()"` sets the child's `task` input to whatever `selectedTask()` returns:
+The parent holds the selected task in a signal and has two ways to rename it. `imports: [TaskSummary]` lets its template use `<task-summary>`. `[task]="selectedTask()"` sets the child's `task` input to whatever `selectedTask()` returns:
 
 ```ts
 import { Component, signal } from "@angular/core";
@@ -602,19 +629,36 @@ export class TaskDetails {
 }
 ```
 
-To try it, save the child as `task-summary.ts` and the parent next to it, then render `<task-details />` from a component in an Angular project, such as the root component that `ng new` generates (add `TaskDetails` to its `imports`).
+To try it, save the child as `task-summary.ts` and the parent next to it. Then add `TaskDetails` to the `imports` of a component in an Angular project, such as the root component that `ng new` generates, and render `<task-details />` from that component.
 
-Click **Rename in place** and the summary still says "Selected: Read the DOM article". The parent edited the object, but `selectedTask()` still returns the same object, so when Angular evaluates `[task]="selectedTask()"` it compares the old and new values with `Object.is`, finds them equal, and doesn't update the child's input. The child's `summary` never reruns.
+Click **Rename in place** and the summary still says "Selected: Read the DOM article". The parent edited the object. But `selectedTask()` still returns the same object. So when Angular evaluates `[task]="selectedTask()"`, it:
 
-Reload and click **Rename with a copy**. `update` stores a new object, the binding sees a different value, the child's `task` input gets it, and `summary` reruns: "Selected: Read the CSS article".
+1. compares the old and new values with `Object.is`
+2. finds them equal
+3. doesn't update the child's input
 
-When and how Angular checks bindings and updates the page is covered in [Angular change detection, from notifications to DOM updates](/dump/blog/angular-change-detection/). The rule this article adds is that replacing an object is what Angular can see; editing it in place usually isn't.
+The child's `summary` never reruns.
+
+Reload and click **Rename with a copy**. This time:
+
+1. `update` stores a new object.
+2. The binding sees a different value.
+3. The child's `task` input gets that value.
+4. `summary` reruns: "Selected: Read the CSS article".
+
+When and how Angular checks bindings and updates the page is covered in [Angular change detection, from notifications to DOM updates](/dump/blog/angular-change-detection/). The rule this article adds is that replacing an object is what Angular can see. Editing it in place usually isn't.
 
 ## Back to the Cancel button
 
-In the opening, selecting a task and editing it in a side panel changed the list, and Cancel couldn't undo it. Now you can say why: selecting assigned the same task object to the panel, so the panel's edits were mutations of the task the list was showing.
+In the opening, selecting a task and editing it in a side panel changed the list. Cancel couldn't undo the edit. Now you can say why. Selecting assigned the same task object to the panel, so the panel's edits were mutations of the task the list was showing.
 
-The fix is to give the panel its own copy when editing starts, such as `const draft = { ...task };`. Edits change the draft. Cancel throws the draft away. Save replaces the task in the list with the draft. If the panel can also edit nested objects, like the owner, copy those too.
+The fix is to give the panel its own copy when editing starts, such as `const draft = { ...task };`. With that copy:
+
+- Edits change the draft.
+- Cancel throws the draft away.
+- Save replaces the task in the list with the draft.
+
+If the panel can also edit nested objects, like the owner, copy those too.
 
 Check yourself:
 
