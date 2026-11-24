@@ -2,7 +2,7 @@
 title: "How CSS decides where things go"
 description: "Work out an element's size and position from normal flow, the box model, flexbox, grid, overflow, and positioning, then debug the layout the browser actually built."
 pubDate: "2026-10-02T09:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - css
   - layout
@@ -11,7 +11,7 @@ audience:
   - frontend
 ---
 
-You add a task with a long title, and the Done and Remove buttons slide off the edge of the row. You give the main column `1fr` so it takes the leftover space, and it pushes past the side of the page anyway. You put a small count badge in the top-right corner of the task panel, and it shows up in the top-right corner of the whole page.
+You add a task with a long title. The Done and Remove buttons slide off the edge of the row. You give the main column `1fr` so it takes the leftover space. The column pushes past the side of the page anyway. You put a small count badge in the top-right corner of the task panel. The badge shows up in the top-right corner of the whole page.
 
 The usual reaction is to keep changing values until the page looks right. That works until the next long title arrives. It's faster to ask three plain questions about the element that's misbehaving:
 
@@ -19,9 +19,9 @@ The usual reaction is to keep changing values until the page looks right. That w
 - Where does its width come from?
 - When it says `50%` or `top: 0`, that's 50% of what, and the top of what?
 
-This article answers those questions on a small task page and fixes all three bugs along the way. It reuses the task interface from [HTML, the DOM, and events](/dump/blog/html-dom-and-events/), but the tasks are already written into the HTML and the buttons don't do anything yet. The point here is where things sit on the page.
+This article answers those questions on a small task page and fixes all three bugs along the way. It reuses the task interface from an earlier article. But here, the tasks are already written into the HTML. The buttons don't do anything yet. The point here is where things sit on the page.
 
-You'll need to recognize HTML elements and attributes; the DOM article covers those. For CSS, you only need the basic shape of a rule:
+You'll need to recognize HTML elements and attributes. Read [HTML, the DOM, and events](/dump/blog/html-dom-and-events/) for those, and for the task interface this page reuses. For CSS, you only need the basic shape of a rule:
 
 ```css
 .task-panel {
@@ -29,9 +29,15 @@ You'll need to recognize HTML elements and attributes; the DOM article covers th
 }
 ```
 
-`.task-panel` is a **selector**: it picks out the elements that have `class="task-panel"`. Inside the braces, `padding` is a **property** and `16px` is its **value**, and the semicolon ends that declaration. Each layout property is explained when it first shows up.
+`.task-panel` is a **selector**: it picks out the elements that have `class="task-panel"`. Inside the braces, `padding` is a **property** and `16px` is its **value**. The semicolon ends that declaration. Each layout property is explained when it first shows up.
 
-The examples are plain HTML and CSS, so any current browser works. Some snippets are marked **scratch**: try them, look at the result, then delete them. Others are marked **add to `layout.css`**: those stay, and the last section shows the complete file.
+The examples are plain HTML and CSS, so any current browser works. Some snippets are marked **scratch**. For those:
+
+1. Try them.
+2. Look at the result.
+3. Delete them.
+
+Others are marked **add to `layout.css`**. Those stay. The last section shows the complete file.
 
 ## Contents
 
@@ -47,7 +53,9 @@ The examples are plain HTML and CSS, so any current browser works. Some snippets
 
 ## The layout the browser gives you for free
 
-Save this as `index.html`, create an empty `layout.css` file next to it, and open the HTML file in a browser:
+1. Save the HTML below as `index.html`.
+2. Create an empty `layout.css` file next to it.
+3. Open the HTML file in a browser.
 
 ```html
 <!doctype html>
@@ -101,14 +109,21 @@ Save this as `index.html`, create an empty `layout.css` file next to it, and ope
 </html>
 ```
 
-Notice that the page already has a layout, even though `layout.css` is empty. The browser ships with default styles: headings get margins, list items get bullet markers, and inputs and buttons get their usual look.
+Notice that the page already has a layout, even though `layout.css` is empty. The browser ships with default styles:
 
-The default way the browser arranges boxes is called **normal flow**, and it has two kinds of boxes:
+- Headings get margins.
+- List items get bullet markers.
+- Inputs and buttons get their usual look.
 
-- **Block boxes**, like the headings, the `section`, and the `div`s, stack on top of each other, one per line. When nothing sets their width, its value is `auto`, which means "let the layout rules decide". For a block in normal flow, that decision is to stretch across the full width of its parent.
+The default way the browser arranges boxes is called **normal flow**. It has two kinds of boxes:
+
+- **Block boxes** stack on top of each other, one per line. When nothing sets their width, its value is `auto`, which means "let the layout rules decide". For a block in normal flow, that decision is to stretch across the full width of its parent. On this page, these are block boxes:
+  - the headings
+  - the `section`
+  - the `div`s
 - **Inline boxes**, like words and `span`s, sit next to each other in a line of text and wrap onto the next line when they run out of room.
 
-That's why the input and the Add task button sit side by side: inputs and buttons are inline-level boxes, so they line up like words. They still have their own width and height; "inline" doesn't mean they're plain text.
+That's why the input and the Add task button sit side by side. Inputs and buttons are inline-level boxes, so they line up like words. They still have their own width and height. "Inline" doesn't mean they're plain text.
 
 In normal flow, every box takes up room and pushes the next one along. Make the first task's title longer and everything below it moves down. You never have to calculate a new position for the elements underneath.
 
@@ -121,15 +136,15 @@ Inline direction: words run left to right along a line
 Block direction:  lines and blocks stack top to bottom
 ```
 
-These directions follow the language's writing mode, so in vertical writing systems they turn. All the examples here use horizontal, left-to-right text, and that's why later sections can say "row" and "column" without qualifying them.
+These directions follow the language's writing mode, so in vertical writing systems they turn. All the examples here use horizontal, left-to-right text. That's why later sections can say "row" and "column" without qualifying them.
 
 ### `display` answers two questions at once
 
 The `display` property controls how a box sits among its neighbors, and how it lays out its own children:
 
-- `display: block`: the box takes a full line, and its children follow normal flow.
-- `display: flex`: the box acts like a block on the outside, and its children become flex items.
-- `display: inline-flex`: the box sits in a line like a word, and its children are still flex items.
+- `display: block`: the box takes a full line. Its children follow normal flow.
+- `display: flex`: the box acts like a block on the outside. Its children become flex items.
+- `display: inline-flex`: the box sits in a line like a word. Its children are still flex items.
 
 So changing a parent's `display` changes the rules for its direct children only. Their children keep following whatever rules their own parents set.
 
@@ -184,7 +199,7 @@ Now change only `box-sizing` in the scratch rule:
 }
 ```
 
-With `border-box`, `width: 200px` sets the width of the whole **border box**, and the content gets what's left:
+With `border-box`, `width: 200px` sets the width of the whole **border box**. The content gets what's left:
 
 ```text
 200px border box - 32px horizontal padding - 4px horizontal border
@@ -197,11 +212,15 @@ Delete the scratch rule before moving on.
 
 ### Why `width: 100%` can overflow
 
-Say a parent's content area is 300px wide, and its child has `width: 100%`, 16px of padding on each side, and a 2px border on each side.
+Say a parent's content area is 300px wide. Its child has:
 
-With `content-box`, the child's content becomes 300px wide, and then padding and border add 36px more. The child is 336px wide and pokes 36px out of its parent.
+- `width: 100%`
+- 16px of padding on each side
+- a 2px border on each side
 
-With `border-box`, the 100% includes the padding and border, so the child is exactly 300px wide. And in many cases you don't need `width: 100%` at all: a block with `auto` width already fills its parent.
+With `content-box`, the child's content becomes 300px wide. Then padding and border add 36px more. The child is 336px wide and pokes 36px out of its parent.
+
+With `border-box`, the 100% includes the padding and border, so the child is exactly 300px wide. And in many cases, you don't need `width: 100%` at all. A block with `auto` width already fills its parent.
 
 Most projects switch every element to `border-box` so widths mean what they look like they mean. **Add to `layout.css`:**
 
@@ -213,19 +232,19 @@ Most projects switch every element to `border-box` so widths mean what they look
 }
 ```
 
-The `*` selector matches every element. `::before` and `::after` are extra boxes CSS can generate inside an element, and they need the rule too.
+The `*` selector matches every element. `::before` and `::after` are extra boxes CSS can generate inside an element. They need the rule too.
 
-One more box-model surprise: when two blocks in normal flow sit on top of each other, their vertical margins **collapse** into one gap the size of the larger margin, instead of adding up. A 24px bottom margin above a 16px top margin gives a 24px gap. Flex and grid items don't do this, and they usually space their items with the `gap` property instead.
+One more box-model surprise: when two blocks in normal flow sit on top of each other, their vertical margins **collapse** into one gap the size of the larger margin, instead of adding up. A 24px bottom margin above a 16px top margin gives a 24px gap. Flex and grid items don't do this. They're usually spaced with the `gap` property instead.
 
 ## Where a width comes from
 
-When nothing sets an element's width, its width is `auto`, and `auto` means "ask the layout rules of the parent". So the answer depends on what's laying the element out:
+When nothing sets an element's width, its width is `auto`. `auto` means "ask the layout rules of the parent". So the answer depends on what's laying the element out:
 
 - A block in normal flow stretches to fill its parent.
 - A flex item starts from the size of its content, then grows or shrinks to share the row.
 - A grid item fills the column it's placed in.
 
-That's the first question from the introduction in practice: before you can tell where a width comes from, you need to know whether the parent is normal flow, flexbox, or grid.
+That's the first question from the introduction in practice. Before you can tell where a width comes from, you need to know whether the parent is normal flow, flexbox, or grid.
 
 ### Content has a minimum width too
 
@@ -237,7 +256,7 @@ Now change the first task's title in `index.html` to an identifier with no space
 task_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz
 ```
 
-There's nowhere to break it, so its min-content width is the whole 80-odd characters. Keep it in the HTML for now: it's the test case that triggers the first two bugs, and flexbox and grid both look at min-content width when they decide how small an item may get.
+There's nowhere to break it, so its min-content width is the whole 80-odd characters. Keep it in the HTML for now. It's the test case that triggers the first two bugs. Flexbox and grid both look at min-content width when they decide how small an item may get.
 
 ### A quick note on units
 
@@ -245,8 +264,8 @@ Lengths in CSS are always measured against something:
 
 - `px` is a CSS pixel. Browser zoom and high-resolution screens change how many physical dots it covers, so treat it as a fixed size you design with, not a device pixel.
 - `rem` is a multiple of the root font size, the font size on the `html` element. With the usual 16px default, `2rem` is 32px. Sizes in `rem` grow when someone increases their browser's font size.
-- `%` is a percentage of a reference size, and the reference depends on the property. A percentage `width` is measured against the parent's content width in normal flow; the positioning section shows a case where the reference is somewhere else.
-- `vw` and `vh` are hundredths of the **viewport**, the visible area of the browser window. On phones, the browser's toolbars can slide in and out and change that height; `svh` and `dvh` are variants for that situation.
+- `%` is a percentage of a reference size. The reference depends on the property. A percentage `width` is measured against the parent's content width in normal flow. The positioning section shows a case where the reference is somewhere else.
+- `vw` and `vh` are hundredths of the **viewport**, the visible area of the browser window. On phones, the browser's toolbars can slide in and out and change that height. `svh` and `dvh` are variants for that situation.
 
 ## Flexbox: one row of items sharing space
 
@@ -278,7 +297,7 @@ Start with the text input and the Add task button. The goal is a row where the b
 
 Here's what to notice:
 
-- `.task-entry` is the **flex container**, because it has `display: flex`. Its direct children, the input and the button, are **flex items**. The label sits outside `.task-entry`, so it isn't part of the row; `display: block` just puts it on its own line above.
+- `.task-entry` is the **flex container**, because it has `display: flex`. Its direct children, the input and the button, are **flex items**. The label sits outside `.task-entry`, so it isn't part of the row. `display: block` just puts it on its own line above.
 - `gap: 0.75rem` puts space between the items, and only between them.
 - `flex: 1` on the input means "grow to fill the free space". `flex: none` on the button means "stay at your natural size".
 - `min-width: 0` on the input is there for the same reason the first bug happens. The next few sections explain it.
@@ -292,7 +311,7 @@ main axis:  input → button  (left to right)
 cross axis: top to bottom, across the row
 ```
 
-`justify-content` spreads leftover space along the main axis. `align-items` lines the items up along the cross axis, and `center` here keeps the input and button vertically centered against each other.
+`justify-content` spreads leftover space along the main axis. `align-items` lines the items up along the cross axis. `center` here keeps the input and button vertically centered against each other.
 
 Set `flex-direction: column` and the main axis turns vertical. So flexbox means "a line of items sharing space", in whichever direction you pick.
 
@@ -312,9 +331,23 @@ In order, those are:
 2. **`flex-shrink: 1`**: when the items don't fit, this item gives up some of its size.
 3. **`flex-basis: 12rem`**: the item starts at 12rem along the main axis, before any growing or shrinking.
 
-So `flex: 1` is short for `flex: 1 1 0%`: grow, shrink, and start from a basis of `0%`. In this row, where the parent's width is known, that works out to zero, so the input's starting size is nothing and all of the row's free space goes to growing. And `flex: none` is short for `flex: 0 0 auto`: don't grow, don't shrink, and start from the item's own size.
+So `flex: 1` is short for `flex: 1 1 0%`:
 
-Grow factors divide only the *extra* space, the space left after every item's basis. Two items with `flex-grow: 1` and `flex-grow: 2` that each start at 100px in a 500px row share the leftover 300px as 100px and 200px, so they end up 200px and 300px wide, not 1:2. Start both from a zero basis, as `flex: 1` and `flex: 2` do, and all the space is extra, so the final widths follow the 1:2 factors, as long as padding, borders, and minimum or maximum sizes don't get in the way.
+- grow
+- shrink
+- start from a basis of `0%`
+
+In this row, where the parent's width is known, that basis works out to zero. So the input's starting size is nothing, and all of the row's free space goes to growing. And `flex: none` is short for `flex: 0 0 auto`:
+
+- don't grow
+- don't shrink
+- start from the item's own size
+
+Grow factors divide only the *extra* space, the space left after every item's basis. Two items with `flex-grow: 1` and `flex-grow: 2` that each start at 100px in a 500px row share the leftover 300px as 100px and 200px, so they end up 200px and 300px wide, not 1:2. Start both from a zero basis, as `flex: 1` and `flex: 2` do, and all the space is extra, so the final widths follow the 1:2 factors. That holds as long as these don't get in the way:
+
+- padding
+- borders
+- minimum or maximum sizes
 
 ### The title that refuses to shrink
 
@@ -338,9 +371,9 @@ Now give the task rows the same treatment. **Add to `layout.css`:**
 }
 ```
 
-With the long identifier still in the first row, make the browser window narrow. The Done and Remove buttons slide out of the row. This is the first bug from the introduction, and `flex: 1` says the title is allowed to shrink, so why doesn't it?
+With the long identifier still in the first row, make the browser window narrow. The Done and Remove buttons slide out of the row. This is the first bug from the introduction. `flex: 1` says the title is allowed to shrink, so why doesn't it?
 
-Every flex item has a hidden lower limit. Its `min-width` defaults to `auto`, and for a flex item, `auto` means "no narrower than your min-content width". The identifier's min-content width is the whole string, so the title stops shrinking there and pushes the buttons out.
+Every flex item has a hidden lower limit. Its `min-width` defaults to `auto`. For a flex item, `auto` means "no narrower than your min-content width". The identifier's min-content width is the whole string, so the title stops shrinking there and pushes the buttons out.
 
 The fix is to lift that limit on the item that has to shrink. **Add to `layout.css`:**
 
@@ -350,15 +383,15 @@ The fix is to lift that limit on the item that has to shrink. **Add to `layout.c
 }
 ```
 
-The buttons come back into the row. The text inside the title still doesn't wrap, though; it now spills out of a box that's narrower than it. `min-width: 0` lets the **box** shrink, and deciding what happens to the **text** is a separate step, covered in the overflow section.
+The buttons come back into the row. The text inside the title still doesn't wrap, though. The text now spills out of a box that's narrower than it. `min-width: 0` lets the **box** shrink. Deciding what happens to the **text** is a separate step, covered in the overflow section.
 
-The same limit explains the input: text inputs have a built-in default width, and `min-width: 0` lets the input shrink below it on narrow screens.
+The same limit explains the input. Text inputs have a built-in default width. `min-width: 0` lets the input shrink below that width on narrow screens.
 
 ### Let items wrap instead of squeezing
 
 A flex row stays on one line unless you allow it to wrap. With `flex-wrap: wrap`, an item that doesn't fit at its starting size moves to the next line instead.
 
-Combine that with a 12rem starting size, and the input and Add task button share a line when there's room and stack when there isn't. The same works for the task rows: on a narrow screen, the actions drop below the title.
+Combine that with a 12rem starting size, and the input and Add task button share a line when there's room and stack when there isn't. The same works for the task rows. On a narrow screen, the actions drop below the title.
 
 **Update `layout.css`:** replace the flex rules from this section with this combined version, which keeps everything above and adds wrapping:
 
@@ -395,11 +428,11 @@ Combine that with a 12rem starting size, and the input and Add task button share
 }
 ```
 
-The action group can now wrap its own two buttons too, and `max-width: 100%` keeps it from being wider than its row. That only matters at very narrow widths or with large text, but those are exactly the cases that break layouts.
+The action group can now wrap its own two buttons too. `max-width: 100%` keeps the group from being wider than its row. That only matters at very narrow widths or with large text. But those are exactly the cases that break layouts.
 
 ## Grid: columns for the whole page
 
-Now step out from a single row to the whole page. The sidebar and the task panel should sit side by side as two columns, and that's what grid is for.
+Now step out from a single row to the whole page. The sidebar and the task panel should sit side by side as two columns. That's what grid is for.
 
 **Add to `layout.css`:**
 
@@ -411,7 +444,7 @@ Now step out from a single row to the whole page. The sidebar and the task panel
 }
 ```
 
-`.workspace` is the **grid container**, and its two direct children, the sidebar and the task panel, are **grid items**. `grid-template-columns` defines two columns, which grid calls **tracks**: a fixed 12rem track and a `1fr` track. The browser places the items into the tracks in the order they appear in the HTML.
+`.workspace` is the **grid container**. Its two direct children, the sidebar and the task panel, are **grid items**. `grid-template-columns` defines two columns, which grid calls **tracks**: a fixed 12rem track and a `1fr` track. The browser places the items into the tracks in the order they appear in the HTML.
 
 ### `fr` takes a share of the remaining space
 
@@ -439,7 +472,7 @@ Set the lower limit yourself. **Update `layout.css`:** change the `.workspace` c
 }
 ```
 
-`minmax(0, 1fr)` means "at least zero, at most one share". Now the track fits the space, and the text inside the task panel needs the same treatment the title box did: a decision about what happens to text that doesn't fit. `min-width: 0` in flexbox and `minmax(0, 1fr)` in grid are the same idea. Allowing the box to get smaller and deciding what to do with its content are two separate steps.
+`minmax(0, 1fr)` means "at least zero, at most one share". Now the track fits the space. The text inside the task panel needs the same treatment the title box did: a decision about what happens to text that doesn't fit. `min-width: 0` in flexbox and `minmax(0, 1fr)` in grid are the same idea. Allowing the box to get smaller and deciding what to do with its content are two separate steps.
 
 ### One column on narrow screens
 
@@ -468,11 +501,11 @@ Pick the breakpoint by narrowing the window until the content looks cramped, not
 
 ### Flexbox or grid?
 
-Use flexbox when things line up in one direction, like a row of buttons or a form field next to its button. Use grid when things need to line up in two directions, like a sidebar beside content or a grid of cards. Most pages use both: this one is a grid, and every task row inside it is a flex row.
+Use flexbox when things line up in one direction, like a row of buttons or a form field next to its button. Use grid when things need to line up in two directions, like a sidebar beside content or a grid of cards. Most pages use both. This page is a grid. Every task row inside it is a flex row.
 
 ## Choosing what happens to content that doesn't fit
 
-**Overflow** is content that sticks out of its box. The box itself can be exactly the right size while its text runs past the edge, and that's where the task title is now: the box shrinks correctly, but the identifier spills out.
+**Overflow** is content that sticks out of its box. The box itself can be exactly the right size while its text runs past the edge. That's where the task title is now. The box shrinks correctly, but the identifier spills out.
 
 So now you pick a policy for that content:
 
@@ -497,16 +530,16 @@ The `overflow` property decides what a box does with content that sticks out:
 
 - `visible`, the default, lets content draw outside the box.
 - `auto` cuts content off at the box's edge and adds scrollbars when needed.
-- `hidden` cuts content off with no scrollbars, but the box can still scroll, for example when JavaScript scrolls it or when the browser brings a focused element inside it into view.
+- `hidden` cuts content off with no scrollbars. But the box can still scroll, for example when JavaScript scrolls it or when the browser brings a focused element inside it into view.
 - `clip` cuts content off and the box can't scroll at all.
 
 A box with `auto` or `hidden` is a **scroll container**: a box with its own scrollable area. That matters for sticky positioning later.
 
 ### Hiding the problem hides the buttons
 
-When the actions slide out of the row, it's tempting to add `overflow: hidden` to `.task-row`. The page's horizontal scrollbar disappears and the row looks tidy. But Remove is now cut off, and nobody can click it. So before hiding anything, check which box grew too wide and why.
+When the actions slide out of the row, it's tempting to add `overflow: hidden` to `.task-row`. The page's horizontal scrollbar disappears. The row looks tidy. But Remove is now cut off, so nobody can click it. So before hiding anything, check which box grew too wide and why.
 
-An ellipsis is a choice about presentation, and it's an alternative to wrapping, not an addition to it. As a **scratch** experiment, try this instead of the wrapping rule:
+An ellipsis is a choice about presentation. It's an alternative to wrapping, not an addition to it. As a **scratch** experiment, try this instead of the wrapping rule:
 
 ```css
 .task-title {
@@ -517,11 +550,17 @@ An ellipsis is a choice about presentation, and it's an alternative to wrapping,
 }
 ```
 
-`nowrap` keeps the title on one line, `hidden` cuts off whatever doesn't fit, and `ellipsis` draws "…" where it was cut. Task titles need to be readable in full, so delete this and keep the wrapping rule.
+In this rule:
+
+- `nowrap` keeps the title on one line.
+- `hidden` cuts off whatever doesn't fit.
+- `ellipsis` draws "…" where it was cut.
+
+Task titles need to be readable in full, so delete this and keep the wrapping rule.
 
 ## Positioning: taking a box out of the flow
 
-Normal flow, flexbox, and grid place boxes so they make room for each other. The `position` property lets you move a single box with offsets like `top` and `left`, and some values take the box out of that shared arrangement completely.
+Normal flow, flexbox, and grid place boxes so they make room for each other. The `position` property lets you move a single box with offsets like `top` and `left`. Some values take the box out of that shared arrangement completely.
 
 The default is `position: static`, which means "no special positioning". On a static box, `top` and `left` do nothing.
 
@@ -536,15 +575,15 @@ Try this **scratch** rule:
 }
 ```
 
-Each row is laid out as usual, then drawn 8px lower. Its original space stays reserved, and the rows below don't move, so the shifted row can overlap them. Delete the rule afterwards.
+Each row is laid out as usual, then drawn 8px lower. Its original space stays reserved. The rows below don't move, so the shifted row can overlap them. Delete the rule afterwards.
 
-`position: relative` with no offsets doesn't move anything, but it does something useful: it makes the box the reference point for absolutely positioned elements inside it. The badge needs exactly that.
+`position: relative` with no offsets doesn't move anything. But it does something useful: it makes the box the reference point for absolutely positioned elements inside it. The badge needs exactly that.
 
 ### Containing blocks: what offsets are measured against
 
 When a box says `top: 0` or `width: 50%`, the browser measures against a rectangle called the **containing block**. For a block in normal flow, that's its parent's content area, which is why `width: 100%` matched the parent earlier.
 
-Absolutely positioned boxes use a different rule, and that's what causes the third bug.
+Absolutely positioned boxes use a different rule. That rule is what causes the third bug.
 
 ### `absolute`: the badge in the wrong corner
 
@@ -563,7 +602,7 @@ The HTML already has a count badge next to the Tasks heading. **Add to `layout.c
 Here's how the browser picks the containing block for an absolute box:
 
 1. It looks at the badge's parent, `.panel-heading`. That `div` is `position: static`, so it doesn't count.
-2. It keeps walking up through `.task-panel`, `.workspace`, `main`, and `body`. They're all static too.
+2. It keeps walking up through `.task-panel` → `.workspace` → `main` → `body`. They're all static too.
 3. It runs out of ancestors, so it uses the **initial containing block**, a rectangle the size of the viewport at the top of the page.
 
 An ancestor counts if its `position` is anything other than `static`. (A few other properties, such as `transform`, also make an element count.) So mark the panel as the reference. **Add to `layout.css`:**
@@ -578,17 +617,17 @@ An ancestor counts if its `position` is anything other than `static`. (A few oth
 }
 ```
 
-Now the walk stops at `.task-panel`, and the badge sits 1rem from the panel's top-right corner, measured from the inside of its border. It's positioned against the panel even though its direct parent is `.panel-heading`.
+Now the walk stops at `.task-panel`. The badge sits 1rem from the panel's top-right corner, measured from the inside of the panel's border. The badge is positioned against the panel even though its direct parent is `.panel-heading`.
 
-The padding on `.panel-heading` is the price of taking something out of the flow: nothing makes room for the badge automatically anymore, so you reserve the space yourself. Otherwise a long heading would run underneath it on a narrow screen.
+The padding on `.panel-heading` is the price of taking something out of the flow. Nothing makes room for the badge automatically anymore, so you reserve the space yourself. Otherwise, a long heading would run underneath the badge on a narrow screen.
 
 ### `fixed`: pinned to the window
 
-`position: fixed` also takes a box out of the flow, but its containing block is usually the viewport itself. So a fixed box stays at the same spot on screen while the page scrolls under it, which suits something like a floating help button. (There's one exception: if an ancestor has a `transform`, the fixed box is pinned to that ancestor instead of the viewport.) Like any box outside the flow, a fixed box can cover content, so keep it for a small control that really needs to stay on screen. This page doesn't need one.
+`position: fixed` also takes a box out of the flow. But its containing block is usually the viewport itself. So a fixed box stays at the same spot on screen while the page scrolls under it, which suits something like a floating help button. (There's one exception: if an ancestor has a `transform`, the fixed box is pinned to that ancestor instead of the viewport.) Like any box outside the flow, a fixed box can cover content, so keep it for a small control that really needs to stay on screen. This page doesn't need one.
 
 ### `sticky`: keep the sidebar in view
 
-On a wide screen, a short sidebar beside a long task list scrolls out of view. `position: sticky` keeps it in place: the box stays in normal flow until scrolling would carry it past a threshold, and then it sticks there.
+On a wide screen, a short sidebar beside a long task list scrolls out of view. `position: sticky` keeps the sidebar in place. The box stays in normal flow until scrolling would carry it past a threshold. Then it sticks there.
 
 **Update `layout.css`:** add the sticky rule inside the existing media query, so it only applies to the two-column layout:
 
@@ -608,11 +647,11 @@ On a wide screen, a short sidebar beside a long task list scrolls out of view. `
 
 Here's what each line does:
 
-- `top: 1rem` is the threshold: once the sidebar's top edge would scroll to within 1rem of the top of the scrolling area, it stops there. Without an offset like `top`, sticky does nothing.
+- `top: 1rem` is the threshold. Once the sidebar's top edge would scroll to within 1rem of the top of the scrolling area, the sidebar stops there. Without an offset like `top`, sticky does nothing.
 - `align-self: start` stops the grid from stretching the sidebar to the full height of the row. A sidebar as tall as the task panel would have no room to move.
 - The sidebar never leaves its own grid area, so once the bottom of the task panel scrolls past, the sidebar scrolls away with it.
 
-"The scrolling area" is the nearest ancestor that's a scroll container. Usually that's the page itself, but if any ancestor has `overflow: auto` or `overflow: hidden`, the sidebar sticks inside that ancestor instead, which often looks like sticky isn't working at all.
+"The scrolling area" is the nearest ancestor that's a scroll container. Usually that's the page itself. But if any ancestor has `overflow: auto` or `overflow: hidden`, the sidebar sticks inside that ancestor instead. That often looks like sticky isn't working at all.
 
 ## Debugging the layout the browser built
 
@@ -620,18 +659,30 @@ When the layout is wrong, look at what the browser built before you add another 
 
 1. **Select the element that's misplaced or too wide.** The Elements panel shows the live page, including anything JavaScript or a framework changed.
 2. **Check what's laying it out.** Look at its parent's `display`. Is the element in normal flow, a flex item, or a grid item?
-3. **Check its size and limits.** The box-model diagram in the Computed panel shows content, padding, border, and margin separately. Look for `min-width` and `max-width`. The flex and grid overlays draw the axes and tracks on the page.
+3. **Check its size and limits.** The box-model diagram in the Computed panel shows each layer separately:
+   - content
+   - padding
+   - border
+   - margin
+
+   Look for `min-width` and `max-width`. The flex and grid overlays draw the axes and tracks on the page.
 4. **Find what it's measured against.** For an absolute box, which ancestor has a `position` other than `static`? For a sticky box, which ancestor scrolls?
 5. **Separate the box from its content.** Is the box too wide, or is the box the right size with text spilling out of it?
-6. **Change the rule that's causing it.** Lift a minimum, let text wrap, let items wrap, or choose scrolling on purpose. Then test the whole interaction again, not just whether the scrollbar went away.
+6. **Change the rule that's causing it.** You can:
+   - lift a minimum
+   - let text wrap
+   - let items wrap
+   - choose scrolling on purpose
+
+   Then test the whole interaction again, not just whether the scrollbar went away.
 
 The Computed panel shows the final values after the browser combined every rule that applies. A `width` in the Styles panel is only one input to that result.
 
 ### Angular components are boxes too
 
-In an Angular app, every component has a **host element**: the element that matches the component's selector, like `<task-details>`. It's a real element in the page, and it takes part in layout like any other.
+In an Angular app, every component has a **host element**: the element that matches the component's selector, like `<task-details>`. It's a real element in the page. It takes part in layout like any other.
 
-Two things follow from that. First, a custom tag like `<task-details>` isn't an element the browser knows, so it gets no default styles, and its `display` falls back to the CSS default, `inline`. So a component you expect to behave like a block, with a width, padding, or margins that push its neighbors away, behaves like a word in a sentence instead. (A component whose selector matches a native element, such as `section[task-details]`, keeps that element's usual display, so this only applies to custom tags.) Give the custom tag a display in the component's styles:
+Two things follow from that. First, a custom tag like `<task-details>` isn't an element the browser knows, so it gets no default styles. Its `display` falls back to the CSS default, `inline`. So a component you expect to behave like a block, with a width, padding, or margins that push its neighbors away, behaves like a word in a sentence instead. (A component whose selector matches a native element, such as `section[task-details]`, keeps that element's usual display, so this only applies to custom tags.) Give the custom tag a display in the component's styles:
 
 ```css
 :host {
@@ -647,12 +698,15 @@ Second, if a flex row contains `<task-details>` and a button, the flex item is t
 
 One screenshot at one width proves very little. Try:
 
-- the long identifier, a title that's a whole sentence, and twenty tasks;
-- a narrow window, and a narrow parent on a wide window;
-- browser zoom at 200%, and a larger default font size;
-- longer button labels, like a translation would produce.
+- awkward content:
+  - the long identifier
+  - a title that's a whole sentence
+  - twenty tasks
+- a narrow window, and a narrow parent on a wide window
+- browser zoom at 200%, and a larger default font size
+- longer button labels, like a translation would produce
 
-Keep the HTML in a sensible reading order too. Flex `order` and grid placement can move things around visually, but keyboard focus and screen readers still follow the HTML order.
+Keep the HTML in a sensible reading order too. Flex `order` and grid placement can move things around visually. But keyboard focus and screen readers still follow the HTML order.
 
 ## The complete page
 
@@ -682,7 +736,7 @@ button {
 }
 ```
 
-`.page` caps the content at 64rem wide, and `margin-inline: auto` splits the leftover space between the left and right margins, which centers it.
+`.page` caps the content at 64rem wide. `margin-inline: auto` splits the leftover space between the left and right margins, which centers `.page`.
 
 **Add to `layout.css`:**
 
@@ -707,7 +761,7 @@ The sidebar and the task panel get padding and a border so you can see their edg
 }
 ```
 
-The task list drops its bullet markers and the indentation that comes with them, and lays the rows out as a one-column grid with a gap between them. The HTML's `role="list"` keeps screen readers announcing it as a list; Safari stops treating a list as a list once its markers are removed with `list-style: none`.
+The task list drops its bullet markers and the indentation that comes with them. The list lays the rows out as a one-column grid with a gap between them. The HTML's `role="list"` keeps screen readers announcing it as a list. That matters because Safari stops treating a list as a list once its markers are removed with `list-style: none`.
 
 That's everything. The complete file contains every rule marked "add to `layout.css`" in its final version, grouped with short comments:
 
@@ -824,7 +878,11 @@ button {
 
 </details>
 
-Each of the three bugs from the introduction now has a cause and a fix. The buttons slid out of the row because a flex item won't shrink below its min-content width until you give it `min-width: 0`. The `1fr` column overflowed because `1fr` has the same content-based minimum, which `minmax(0, 1fr)` removes. And the badge landed in the page's corner because no ancestor had a position, so it measured from the viewport until `.task-panel` got `position: relative`. In each case, the fix came from asking what's laying the element out, where its width comes from, and what its offsets are measured against.
+Each of the three bugs from the introduction now has a cause and a fix. The buttons slid out of the row because a flex item won't shrink below its min-content width until you give it `min-width: 0`. The `1fr` column overflowed because `1fr` has the same content-based minimum, which `minmax(0, 1fr)` removes. And the badge landed in the page's corner because no ancestor had a position, so it measured from the viewport until `.task-panel` got `position: relative`. In each case, the fix came from asking the same three questions:
+
+- what's laying the element out
+- where its width comes from
+- what its offsets are measured against
 
 ### Check your understanding
 
