@@ -2,6 +2,7 @@
 title: "From bytes to your handler: how ASP.NET Core runs a request"
 description: "Follow one task-board request from Kestrel through middleware, routing, parameter binding and filters to your handler, and learn to tell which of those steps sent the response you're looking at."
 pubDate: "2026-10-19T09:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -11,11 +12,18 @@ audience:
   - backend
 ---
 
-You send `GET /tasks/abc` to the task board's API and get back `400 Bad Request`. There's a breakpoint on the first line of the handler for `/tasks/{id}`, and it never hits. Then you mistype the path as `/task/1` and get `404 Not Found`, without a single log line from your code.
+You send `GET /tasks/abc` to the task board's API and get back `400 Bad Request`. There's a breakpoint on the first line of the handler for `/tasks/{id}`. It never hits. Then you mistype the path as `/task/1` and get `404 Not Found`, without a single log line from your code.
 
-Something answered both requests, and it wasn't your handler. Between the moment bytes arrive on the server and the moment your handler runs, ASP.NET Core passes each request through several steps. Any of them can send the response itself and stop there. This article walks through those steps in the order a request meets them, so that when you see a status code, you can say which step sent it.
+Something answered both requests. It wasn't your handler. Between the moment bytes arrive on the server and the moment your handler runs, ASP.NET Core passes each request through several steps. Any of them can send the response itself and stop there. This article walks through those steps in the order a request meets them, so that when you see a status code, you can say which step sent it.
 
-You'll need to read C# lambdas such as `x => x + 1` and know that a `Func<A, B>` is a function that takes an `A` and returns a `B`. You'll also need basic `async` and `await`: you'll see `await next(context)` a lot. You don't need to know what happens during an `await` to follow along. HTTP requests, responses, methods and status codes are explained in [HTTP from TCP to fetch](/dump/blog/http-from-tcp-to-fetch/). How the app creates and shares services is the subject of [Who creates your services](/dump/blog/aspnet-core-dependency-injection/). Authentication and the format of error responses are outside this article's scope.
+You'll need:
+
+- C# lambdas such as `x => x + 1`
+- what `Func<A, B>` means: a function that takes an `A` and returns a `B`
+- basic `async` and `await`, for the `await next(context)` you'll see a lot. You don't need to know what happens during an `await` to follow along.
+- [HTTP from TCP to fetch](/dump/blog/http-from-tcp-to-fetch/) for HTTP requests, responses, methods and status codes
+
+How the app creates and shares services is the subject of [Who creates your services](/dump/blog/aspnet-core-dependency-injection/). Authentication and the format of error responses are outside this article's scope.
 
 ## Contents
 
@@ -38,7 +46,13 @@ The examples use the .NET 10 SDK (10.0.402, which ships ASP.NET Core 10.0.13) an
 dotnet --version
 ```
 
-The running example is the task board's API: tasks with an `id`, a `title`, and a `done` flag, the same shape the frontend articles use. Tasks live in memory, so they disappear when the app stops.
+The running example is the task board's API. Its tasks have the same shape the frontend articles use:
+
+- an `id`
+- a `title`
+- a `done` flag
+
+Tasks live in memory, so they disappear when the app stops.
 
 Create an empty web project:
 
@@ -61,7 +75,13 @@ dotnet run --no-launch-profile --urls http://localhost:5000
 
 ## Kestrel turns bytes into an HttpContext
 
-**Kestrel** is the web server built into ASP.NET Core. When you run the app, Kestrel listens on a port, accepts connections, and reads HTTP messages off them. For each request it reads, ASP.NET Core creates one `HttpContext` object and hands it to your application.
+**Kestrel** is the web server built into ASP.NET Core. When you run the app, Kestrel:
+
+1. listens on a port
+2. accepts connections
+3. reads HTTP messages off them
+
+For each request it reads, ASP.NET Core creates one `HttpContext` object and hands it to your application.
 
 `HttpContext` holds everything about one request and the response being built for it. These are the parts this article uses:
 
@@ -96,7 +116,7 @@ app.Run(context => context.Response.WriteAsync("hello"));
 app.Run();
 ```
 
-The first `app.Run(...)` registers the function, and the second, without arguments, starts the server. (Sharing a name is unfortunate, but they're different methods.) Every request gets `hello`, whatever its method or path:
+The first `app.Run(...)` registers the function. The second, without arguments, starts the server. (Sharing a name is unfortunate, but they're different methods.) Every request gets `hello`, whatever its method or path:
 
 ```bash
 curl http://localhost:5000/anything
@@ -106,11 +126,19 @@ curl http://localhost:5000/anything
 hello
 ```
 
-A real app does far more than one function could hold neatly. It logs requests, matches paths, reads JSON, checks permissions and handles errors. ASP.NET Core's answer is to build that one function out of many small ones, chained together. The chain is called the **pipeline**, and each link in it is a **middleware**.
+A real app does far more than one function could hold neatly. It:
+
+- logs requests
+- matches paths
+- reads JSON
+- checks permissions
+- handles errors
+
+ASP.NET Core's answer is to build that one function out of many small ones, chained together. The chain is called the **pipeline**. Each link in it is a **middleware**.
 
 ## Build a pipeline by hand
 
-The chaining mechanism is small enough to write yourself, and doing it once makes middleware order predictable instead of mysterious. This example doesn't even start a server: it builds a pipeline and calls it directly with fake requests.
+The chaining mechanism is small enough to write yourself. Doing it once makes middleware order predictable instead of mysterious. This example doesn't even start a server: it builds a pipeline and calls it directly with fake requests.
 
 Create a second project next to `TaskBoard`:
 
@@ -136,7 +164,7 @@ components.Add(next => async context =>
 });
 ```
 
-What to notice: `next` is the rest of the pipeline. Code above `await next(context)` runs on the way in, and code below it runs on the way out, after everything later in the chain has finished.
+What to notice: `next` is the rest of the pipeline. Code above `await next(context)` runs on the way in. Code below it runs on the way out, after everything later in the chain has finished.
 
 The second middleware answers `/health` by itself and passes every other path along:
 
@@ -218,7 +246,7 @@ logger: after, status 404
 
 ### Order decides what runs
 
-A common assumption is that middleware order doesn't matter as long as everything is registered. Swap the two `components.Add` calls so the health check comes first, and run it again:
+A common assumption is that middleware order doesn't matter as long as everything is registered. Swap the two `components.Add` calls so the health check comes first. Then run it again:
 
 ```text
 health: answering
@@ -267,7 +295,7 @@ One thing the by-hand version doesn't show: once a middleware starts writing the
 
 ## Routing picks an endpoint, and a later step runs it
 
-Back in the `TaskBoard` project. Matching paths like `/tasks/{id}` is the job of **routing**, and it introduces the idea the rest of the article builds on: the endpoint.
+Back in the `TaskBoard` project. Matching paths like `/tasks/{id}` is the job of **routing**. Routing introduces the idea the rest of the article builds on: the endpoint.
 
 An **endpoint** is a piece of your app that can handle a request. It has three parts:
 
@@ -279,7 +307,12 @@ An **endpoint** is a piece of your app that can handle a request. It has three p
 
 Routing happens in two separate pipeline steps:
 
-1. The **routing middleware** looks at the request's method and path, compares them with every endpoint's pattern, and records the best match on the `HttpContext`. It doesn't run anything.
+1. The **routing middleware**:
+   1. looks at the request's method and path
+   2. compares them with every endpoint's pattern
+   3. records the best match on the `HttpContext`
+
+   The routing middleware doesn't run anything.
 2. The **endpoint middleware**, near the end of the pipeline, runs the recorded endpoint's `RequestDelegate`.
 
 Between those two steps, any middleware can ask which endpoint was selected with `context.GetEndpoint()` and read its metadata. That's how the authorization middleware knows whether this particular endpoint requires a logged-in user before the endpoint runs. CORS works the same way.
@@ -295,7 +328,7 @@ app.Use(/* your second middleware */);
 app.UseEndpoints();  // added last: runs the selected endpoint
 ```
 
-In `Development`, it also puts the **developer exception page** in front of everything; you'll see it later. If you register authentication or authorization services, it adds their middleware right after routing.
+In `Development`, it also puts the **developer exception page** in front of everything. You'll see that page later. If you register authentication or authorization services, it adds their middleware right after routing.
 
 You can call `app.UseRouting()` yourself to move routing to a different spot. Middleware placed before it sees `GetEndpoint()` return `null`, because nothing has been selected yet.
 
@@ -317,7 +350,7 @@ public static class TaskStore
 }
 ```
 
-The record is called `TaskItem` because `Task` already means something in .NET: the type `async` methods return. A static dictionary keeps the example short, but it isn't safe when two requests change it at the same time, so treat it as a demo for sending one request at a time.
+The record is called `TaskItem` because `Task` already means something in .NET: the type `async` methods return. A static dictionary keeps the example short. But it isn't safe when two requests change it at the same time, so treat it as a demo for sending one request at a time.
 
 Then `Program.cs`, starting with two middleware: one that times each request and one that logs which endpoint routing selected:
 
@@ -381,7 +414,7 @@ Selected endpoint: (none)
 GET /task/1 -> 404 in 0.3 ms
 ```
 
-For `/task/1`, routing found no matching endpoint, so the endpoint middleware had nothing to run and passed the request on. It reached the `404` at the end of the pipeline. That's the first mystery from the opening: your handler never had a chance, because no endpoint matched the path.
+For `/task/1`, routing found no matching endpoint, so the endpoint middleware had nothing to run and passed the request on. The request reached the `404` at the end of the pipeline. That's the first mystery from the opening: your handler never had a chance, because no endpoint matched the path.
 
 ## How MapGet turns a lambda into an endpoint
 
@@ -421,14 +454,14 @@ Now the second mystery. Send `abc` as the id:
 curl -i http://localhost:5000/tasks/abc
 ```
 
-The route pattern `/tasks/{id}` matches any value in that position, so routing selects the endpoint. Then the generated code tries to turn `"abc"` into an `int`, fails, and answers `400` itself. Your lambda never runs:
+The route pattern `/tasks/{id}` matches any value in that position, so routing selects the endpoint. Then the generated code tries to turn `"abc"` into an `int` and fails, so it answers `400` itself. Your lambda never runs:
 
 ```text
 Selected endpoint: HTTP: GET /tasks/{id}
 GET /tasks/abc -> 400 in 0.2 ms
 ```
 
-What the client sees depends on the environment. In `Production`, it's a `400` with an empty body. In `Development`, the generated code throws an exception instead, and the developer exception page turns it into a `400` that explains exactly what went wrong:
+What the client sees depends on the environment. In `Production`, it's a `400` with an empty body. In `Development`, the generated code throws an exception instead. The developer exception page turns that exception into a `400` that explains exactly what went wrong:
 
 ```text
 Microsoft.AspNetCore.Http.BadHttpRequestException: Failed to bind parameter "int id" from "abc".
@@ -444,14 +477,14 @@ You can make the route itself only match integers by adding a **route constraint
 app.MapGet("/tasks/{id:int}", (int id) => /* same as before */);
 ```
 
-Now `/tasks/abc` doesn't match the pattern at all. Routing selects no endpoint, and the request falls through to the end of the pipeline:
+Now `/tasks/abc` doesn't match the pattern at all. Routing selects no endpoint. The request falls through to the end of the pipeline:
 
 ```text
 Selected endpoint: (none)
 GET /tasks/abc -> 404 in 0.2 ms
 ```
 
-Same request, different status, because a different step rejected it. Constraints are for choosing between routes, not for validating input: Microsoft's routing documentation recommends against using them for validation. They're shown here because they change which step answers. Without the constraint, the `400` says "your input is wrong", which is usually what you want.
+Same request, different status, because a different step rejected it. Constraints are for choosing between routes, not for validating input. Microsoft's routing documentation recommends against using them for validation. They're shown here because they change which step answers. Without the constraint, the `400` says "your input is wrong", which is usually what you want.
 
 ### Reading a JSON body
 
@@ -467,7 +500,11 @@ app.MapPost("/tasks", (CreateTaskRequest request) =>
 });
 ```
 
-Send it a valid body, a broken body, and a body that isn't JSON:
+Send it three bodies:
+
+- a valid body
+- a broken body
+- a body that isn't JSON
 
 ```bash
 curl -i -X POST -H 'Content-Type: application/json' -d '{"title":"Learn middleware"}' http://localhost:5000/tasks
@@ -475,7 +512,13 @@ curl -i -X POST -H 'Content-Type: application/json' -d '{"title":' http://localh
 curl -i -X POST -H 'Content-Type: text/plain' -d 'Learn middleware' http://localhost:5000/tasks
 ```
 
-The responses are `201 Created`, `400 Bad Request` and `415 Unsupported Media Type`. The logs show that the last two were rejected at different steps:
+The three requests get these responses, in the same order:
+
+- `201 Created`
+- `400 Bad Request`
+- `415 Unsupported Media Type`
+
+The logs show that the last two were rejected at different steps:
 
 ```text
 Selected endpoint: HTTP: POST /tasks
@@ -486,7 +529,7 @@ Selected endpoint: 415 HTTP Unsupported Media Type
 POST /tasks -> 415 in 0.1 ms
 ```
 
-The broken JSON got as far as the endpoint, and binding failed while reading it. The `text/plain` request never got that far. When `MapPost` saw a body parameter, it recorded in the endpoint's metadata that the endpoint accepts `application/json`. Routing checks the request's `Content-Type` against that metadata. When no endpoint accepts it, routing selects a small built-in endpoint whose only job is to answer `415`.
+The broken JSON got as far as the endpoint. Binding failed while reading it. The `text/plain` request never got that far. When `MapPost` saw a body parameter, it recorded in the endpoint's metadata that the endpoint accepts `application/json`. Routing checks the request's `Content-Type` against that metadata. When no endpoint accepts it, routing selects a small built-in endpoint whose only job is to answer `415`.
 
 ## Controllers are endpoints too
 
@@ -520,7 +563,7 @@ builder.Services.AddControllers();   // before builder.Build()
 app.MapControllers();                // with the other Map calls
 ```
 
-`MapControllers` finds every action and creates one endpoint for each. They go into the same list of endpoints that routing searches. You can see that list by asking for the `EndpointDataSource` service once the app has started:
+`MapControllers` finds every action and creates one endpoint for each. Those endpoints go into the same list that routing searches. You can see that list by asking for the `EndpointDataSource` service once the app has started:
 
 ```csharp
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -539,9 +582,22 @@ Endpoint: HTTP: POST /tasks
 Endpoint: TasksController.Get (TaskBoard)
 ```
 
-Both kinds sit side by side, and everything earlier in this article applies to both: the same middleware runs before them, the same routing selects them, and `GetEndpoint()` works the same way.
+Both kinds sit side by side. Everything earlier in this article applies to both:
 
-The difference is inside the endpoint. A controller endpoint's `RequestDelegate` runs MVC's own sequence of steps: it creates the controller, binds the action's parameters, runs filters (next section), calls the action, and writes the result. MVC binds parameters with its own rules, and `[ApiController]` adds some of its own behavior. For example, `/mvc/tasks/abc` also fails binding before the action runs, but `[ApiController]` answers with a JSON body describing the error, in every environment (shortened here):
+- the same middleware runs before them
+- the same routing selects them
+- `GetEndpoint()` works the same way
+
+The difference is inside the endpoint. A controller endpoint's `RequestDelegate` runs MVC's own steps. It:
+
+- creates the controller
+- binds the action's parameters
+- calls the action
+- writes the result
+
+Filters (next section) run at several points around those steps.
+
+MVC binds parameters with its own rules. `[ApiController]` adds some of its own behavior. For example, `/mvc/tasks/abc` also fails binding before the action runs. But `[ApiController]` answers with a JSON body describing the error, in every environment (shortened here):
 
 ```json
 {
@@ -554,9 +610,9 @@ The difference is inside the endpoint. A controller endpoint's `RequestDelegate`
 
 ## Filters wrap the handler inside an endpoint
 
-People often think of filters as a controller feature, or as another name for middleware. Both kinds of endpoint support filters, and filters differ from middleware in one important way.
+People often think of filters as a controller feature, or as another name for middleware. Both kinds of endpoint support filters. Filters differ from middleware in one important way.
 
-A **filter** wraps your handler the same way middleware wraps the rest of the pipeline: it runs code before and after calling `next`, and it can short-circuit by not calling it. The difference is where it runs. A filter runs inside the endpoint, after routing and after binding. So it sees what middleware can't: your handler's parameters as typed objects, and your handler's return value.
+A **filter** wraps your handler the same way middleware wraps the rest of the pipeline. It runs code before and after calling `next`. It can short-circuit by not calling `next`. The difference is where it runs. A filter runs inside the endpoint, after routing and after binding. So it sees what middleware can't: your handler's parameters as typed objects, and your handler's return value.
 
 Add a filter to the `POST /tasks` endpoint by chaining `AddEndpointFilter` onto `MapPost`:
 
@@ -600,7 +656,7 @@ Authorization → Resource → (binding) → Action → the action runs → Exce
 
 - **Authorization** filters decide whether the request may continue.
 - **Resource** filters wrap almost everything, including binding.
-- **Action** filters run right before and after the action, and can see its arguments.
+- **Action** filters run right before and after the action. They can see its arguments.
 - **Exception** filters handle exceptions thrown by the action or its result.
 - **Result** filters run around writing the action's result to the response.
 
@@ -626,7 +682,7 @@ app.MapGet("/crash", () =>
 });
 ```
 
-In `Production`, `curl -i http://localhost:5000/crash` gets a `500` with an empty body, and the console shows the exception:
+In `Production`, `curl -i http://localhost:5000/crash` gets a `500` with an empty body. The console shows the exception:
 
 ```text
 Selected endpoint: HTTP: GET /crash
@@ -635,7 +691,7 @@ fail: Microsoft.AspNetCore.Server.Kestrel[13]
       System.InvalidOperationException: Something broke
 ```
 
-Two things to notice. Nothing in your code chose `500`: the exception travelled back out through every middleware, and the server sent `500` because nobody handled it. And the timing middleware's log line is missing. The exception came out of `await next(context)`, so the code after that line never ran. Middleware that has to run its "after" code even when something fails needs a `try` and `finally` block around `await next(context)`.
+Two things to notice. Nothing in your code chose `500`. The exception travelled back out through every middleware. The server sent `500` because nobody handled it. And the timing middleware's log line is missing. The exception came out of `await next(context)`, so the code after that line never ran. Middleware that has to run its "after" code even when something fails needs a `try` and `finally` block around `await next(context)`.
 
 In `Development`, the developer exception page catches the exception first and answers `500` with the exception message and stack trace in the body. That's useful on your machine and dangerous in production, which is why it's only there in `Development`.
 
@@ -663,7 +719,7 @@ Transfer-Encoding: chunked
 partial
 ```
 
-The client got `200 OK` and part of a body, while the server logged an unhandled exception. The status line had already been sent when the exception happened, so the server could only cut the connection short. This is one reason handlers usually build their whole result first and write it at the end, which is what returning an `IResult` does.
+The client got `200 OK` and part of a body. The server logged an unhandled exception. The status line had already been sent when the exception happened, so the server could only cut the connection short. This is one reason handlers usually build their whole result first and write it at the end, which is what returning an `IResult` does.
 
 <details>
 <summary>The complete <code>Program.cs</code></summary>
@@ -749,7 +805,7 @@ app.Run();
 
 ## Which step answered?
 
-Back to the opening. `GET /task/1` got `404` because routing found no endpoint, so the request ran off the end of the pipeline. `GET /tasks/abc` got `400` because routing did find the endpoint, and binding failed to turn `abc` into an `int` before your handler could run. Neither one was your code, and now each has a place in the request's path.
+Back to the opening. `GET /task/1` got `404` because routing found no endpoint, so the request ran off the end of the pipeline. `GET /tasks/abc` got `400` because routing did find the endpoint, and binding failed to turn `abc` into an `int` before your handler could run. Neither one was your code. Now each has a place in the request's path.
 
 When a response surprises you, find the step that sent it:
 
