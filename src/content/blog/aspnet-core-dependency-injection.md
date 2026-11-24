@@ -2,6 +2,7 @@
 title: "Who creates your services: dependency injection and lifetimes in ASP.NET Core"
 description: "Find out why a saved task can vanish without an error: how ASP.NET Core creates, shares and disposes your services, what singleton, scoped and transient really mean, and how to spot a captive dependency."
 pubDate: "2026-10-19T10:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -24,11 +25,31 @@ Content-Length: 0
 ...
 ```
 
-There's no exception and no warning. Both handlers look correct, and they use the same `TaskStore` class to save and find tasks. The bug is a single word in one registration line, and by the end of this article you'll know which word and why it causes this.
+There's no exception and no warning. Both handlers look correct. They use the same `TaskStore` class to save and find tasks. The bug is a single word in one registration line. By the end of this article you'll know which word and why it causes this.
 
-The topic is **dependency injection**: how the objects your code needs get created, who shares them, and who cleans them up. It's one of the first things ASP.NET Core does with your code, and getting it wrong rarely fails loudly.
+The topic is **dependency injection**:
 
-You'll need C# classes, constructors, and generic methods such as `List<T>`. You should also know how a request travels through ASP.NET Core: [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/) covers `HttpContext`, middleware, and how handler parameters get their values. If you've read the [Angular dependency injection article](/dump/blog/angular-dependency-injection/), much of this will feel familiar, but you don't need it. Asynchronous code, EF Core, configuration options, and background services are outside this article's scope.
+- how the objects your code needs get created
+- who shares them
+- who cleans them up
+
+Dependency injection is one of the first things ASP.NET Core does with your code. Getting it wrong rarely fails loudly.
+
+You'll need:
+
+- C# classes
+- constructors
+- generic methods such as `List<T>`
+- [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/) for how a request travels through ASP.NET Core, including `HttpContext`, middleware, and how handler parameters get their values
+
+If you've read the [Angular dependency injection article](/dump/blog/angular-dependency-injection/), much of this will feel familiar. You don't need that article, though.
+
+These are outside this article's scope:
+
+- asynchronous code
+- EF Core
+- configuration options
+- background services
 
 ## Contents
 
@@ -54,7 +75,7 @@ dotnet new web -o TaskBoard
 cd TaskBoard
 ```
 
-Run it with `dotnet run --urls http://localhost:5000`. That uses the `Development` environment from `Properties/launchSettings.json`. Some behavior in this article differs in `Production`; to see it, run `dotnet run --no-launch-profile --urls http://localhost:5000` instead.
+Run it with `dotnet run --urls http://localhost:5000`. That uses the `Development` environment from `Properties/launchSettings.json`. Some behavior in this article differs in `Production`. To see it, run `dotnet run --no-launch-profile --urls http://localhost:5000` instead.
 
 Each class in the examples gets a short random `Id`, the first four characters of a `Guid`, so the console output shows exactly which instance did what. The ids in your output will differ from the ones shown here.
 
@@ -104,7 +125,7 @@ public class TaskChanges
 }
 ```
 
-That compiles, and it's wrong. Every `TaskChanges` creates its own empty store, so tasks committed through one are invisible to everything else. Nothing outside the class can decide which store it uses, either.
+That compiles. But it's wrong. Every `TaskChanges` creates its own empty store, so tasks committed through one are invisible to everything else. Nothing outside the class can decide which store it uses, either.
 
 The fix is to ask for the store instead of creating it:
 
@@ -139,7 +160,7 @@ public class TaskChanges(TaskStore store) : IDisposable
 }
 ```
 
-The `(TaskStore store)` after the class name is a **primary constructor**, available since C# 12. It means "this class has a constructor that takes a `TaskStore`", and `store` can be used anywhere in the class body. It's a shorter way to write a constructor that saves its parameter in a field.
+The `(TaskStore store)` after the class name is a **primary constructor**, available since C# 12. It means "this class has a constructor that takes a `TaskStore`". The parameter `store` can be used anywhere in the class body. Because `Commit` uses `store`, this primary constructor is a shorter way to write a constructor that saves its parameter in a field.
 
 What to notice: `TaskChanges` uses a store but no longer decides which one. Whoever creates `TaskChanges` passes the store in. That's all **dependency injection** means: a class receives the objects it depends on instead of creating them. No framework is involved yet.
 
@@ -192,7 +213,7 @@ app.MapGet("/tasks/{id}", (int id) =>
 app.Run();
 ```
 
-`using var` declares a variable whose `Dispose` method runs automatically when the enclosing block ends, here at the end of the handler. Run the two `curl` commands from the opening, and this time the task is found.
+`using var` declares a variable whose `Dispose` method runs automatically when the enclosing block ends, here at the end of the handler. Run the two `curl` commands from the opening. This time the task is found.
 
 What to notice is the three decisions you just made without naming them:
 
@@ -200,17 +221,24 @@ What to notice is the three decisions you just made without naming them:
 - `TaskChanges` is created **once per request** and cleaned up when the request's work is done.
 - `TitleNormalizer` is created **fresh every time** something needs one.
 
-You also wrote the cleanup yourself, with `using`. In a small app that's fine. In a real one, with dozens of classes depending on each other, writing every `new` by hand gets tedious, and it's easy to get one of those three decisions wrong.
+You also wrote the cleanup yourself, with `using`. In a small app that's fine. In a real one, with dozens of classes depending on each other, writing every `new` by hand gets tedious. It's also easy to get one of those three decisions wrong.
 
 ## A container that does the wiring
 
-A **dependency injection container** is a library that creates objects for you, following rules you give it up front. .NET ships one in `Microsoft.Extensions.DependencyInjection`, and ASP.NET Core uses it. To see it without a web server in the way, create a separate project next to `TaskBoard` and copy `TaskItem.cs`, `TaskStore.cs`, `TaskChanges.cs`, and `TitleNormalizer.cs` into it:
+A **dependency injection container** is a library that creates objects for you, following rules you give it up front. .NET ships one in `Microsoft.Extensions.DependencyInjection`. ASP.NET Core uses it. To see it without a web server in the way, create a separate project next to `TaskBoard`:
 
 ```bash
 dotnet new web -o ContainerByHand
 ```
 
-Replace its `Program.cs`:
+Copy these files into it:
+
+- `TaskItem.cs`
+- `TaskStore.cs`
+- `TaskChanges.cs`
+- `TitleNormalizer.cs`
+
+Replace the new project's `Program.cs`:
 
 ```csharp
 var services = new ServiceCollection();
@@ -223,11 +251,16 @@ using var provider = services.BuildServiceProvider();
 
 Three steps happen here:
 
-1. **Registration.** Each `Add...` call adds a description to a list: which type you'll ask for, which class to create for it, and how long an instance should live. The list is an `IServiceCollection`. Nothing is created yet.
-2. **Building.** `BuildServiceProvider()` turns the list into an `IServiceProvider`, the object you ask for instances.
-3. **Resolution.** When you ask with `provider.GetRequiredService<TaskChanges>()`, the provider finds the description for `TaskChanges` and looks at its constructor. It sees a `TaskStore` parameter, resolves that first, then creates `TaskChanges` with it. If a class has several constructors, the provider picks the one with the most parameters it can supply.
+1. **Registration.** Each `Add...` call adds a description to a list. A description says:
+   - which type you'll ask for
+   - which class to create for it
+   - how long an instance should live
 
-The objects the container creates are called **services**. That's just the container's word for them; any class can be one.
+   The list of registrations is an `IServiceCollection`. Nothing is created yet.
+2. **Building.** `BuildServiceProvider()` turns the list into an `IServiceProvider`, the object you ask for instances.
+3. **Resolution.** When you ask with `provider.GetRequiredService<TaskChanges>()`, the provider finds the description for `TaskChanges` and looks at its constructor. It sees a `TaskStore` parameter and resolves that first. Then it creates `TaskChanges` with it. If a class has several constructors, the provider picks the one with the most parameters it can supply.
+
+The objects the container creates are called **services**. That's just the container's word for them. Any class can be one.
 
 Forget a registration, and resolution fails with an `InvalidOperationException` whose message names both classes. Without `AddSingleton<TaskStore>()`, asking for `TaskChanges` gives:
 
@@ -247,9 +280,15 @@ If you know Angular's dependency injection, the pieces map like this:
 
 ## Scopes and the three lifetimes
 
-`AddSingleton`, `AddScoped`, and `AddTransient` are the three decisions from the by-hand version, given names. To see them work, you need one more idea: the scope.
+The three decisions from the by-hand version have names:
 
-A **scope** is a short-lived area inside the provider. It has two jobs: it caches the scoped services created inside it, and it remembers the disposable services it created so it can dispose them when it ends. You create one with `provider.CreateScope()` and end it by disposing it.
+- `AddSingleton`
+- `AddScoped`
+- `AddTransient`
+
+To see them work, you need one more idea: the scope.
+
+A **scope** is a short-lived area inside the provider. It has two jobs. It caches the scoped services created inside it. It also remembers the disposable services it created, so it can dispose them when it ends. You create one with `provider.CreateScope()` and end it by disposing it.
 
 Each lifetime is defined by where the provider keeps the instance:
 
@@ -294,7 +333,7 @@ What to notice:
 - `TitleNormalizer` is different every single time.
 - Each scope disposed its own `TaskChanges` when the `foreach` iteration ended and `using var scope` disposed the scope.
 
-Scopes don't nest. Every scope hangs directly off the root provider, and two scopes share nothing except singletons:
+Scopes don't nest. Every scope hangs directly off the root provider. Two scopes share nothing except singletons:
 
 ```mermaid
 flowchart TD
@@ -319,7 +358,11 @@ Now back to the web app. Each piece from the scratch project has a counterpart t
 | `provider.CreateScope()` | Done for you, once per request |
 | The scope's `ServiceProvider` | `HttpContext.RequestServices` |
 
-ASP.NET Core creates the request's scope the first time something asks for a service during that request, and disposes it after the response has been sent. Handler parameters, controllers, and middleware that asks while handling a request all get their services from that request's scope.
+ASP.NET Core creates the request's scope the first time something asks for a service during that request. It disposes the scope after the response has been sent. These all get their services from that request's scope:
+
+- handler parameters
+- controllers
+- middleware that asks while handling a request
 
 Replace `TaskBoard/Program.cs` with the container version:
 
@@ -396,9 +439,9 @@ What to notice:
 - The singleton `TaskStore` is `ce08` in both requests.
 - Each request's `TaskChanges` was disposed after the response finished.
 
-A common belief is that scoped means "one per thread". The scope belongs to the request, through its `HttpContext`. A request can continue on a different thread after an `await`, and it keeps the same scope. Two requests that happen to run on the same thread still get different scopes.
+A common belief is that scoped means "one per thread". The scope belongs to the request, through its `HttpContext`. A request can continue on a different thread after an `await`. It keeps the same scope. Two requests that happen to run on the same thread still get different scopes.
 
-Now the opening makes sense. If `TaskStore` is registered with `AddScoped`, each request gets a brand-new, empty store, and that store is thrown away at the end of the request. `POST /tasks` saved the task into a store that disappeared, and `GET /tasks/1` looked in a different, empty one.
+Now the opening makes sense. If `TaskStore` is registered with `AddScoped`, each request gets a brand-new, empty store. That store is thrown away at the end of the request. `POST /tasks` saved the task into a store that disappeared. `GET /tasks/1` looked in a different, empty one.
 
 ## Choosing a lifetime
 
@@ -503,7 +546,7 @@ app.MapPost("/tasks", (CreateTaskRequest request, TaskChanges changes, TitleNorm
 });
 ```
 
-The `using` block at the top seeds one task at startup. There's no request yet, so it creates a scope by hand; [Captive dependencies and scope validation](#captive-dependencies-and-scope-validation) explains why it has to.
+The `using` block at the top seeds one task at startup. There's no request yet, so it creates a scope by hand. [Captive dependencies and scope validation](#captive-dependencies-and-scope-validation) explains why it has to.
 
 ```bash
 curl -X POST -H 'Content-Type: application/json' -d '{"title":"  Learn lifetimes  "}' http://localhost:5000/tasks
@@ -515,9 +558,9 @@ curl http://localhost:5000/tasks/2
 {"id":2,"title":"Learn lifetimes","done":false}
 ```
 
-The handler never calls `Dispose`, and it shouldn't. Two rules follow from how the container works:
+The handler never calls `Dispose`. It shouldn't. Two rules follow from how the container works:
 
-- **Don't dispose services you received.** The container will dispose them, and something else in the same scope may still be using them.
+- **Don't dispose services you received.** The container will dispose them. Something else in the same scope may still be using them.
 - **The container doesn't dispose instances you created.** If you register an existing object, as in `builder.Services.AddSingleton(new TaskStore())`, the container hands it out but never disposes it, because it didn't create it.
 
 ## How each kind of code gets its services
@@ -550,9 +593,9 @@ public class ChangesLogger(RequestDelegate next)
 app.UseMiddleware<ChangesLogger>();
 ```
 
-ASP.NET Core creates `ChangesLogger` once, when it builds the pipeline at startup. Its constructor runs before any request exists, so anything the constructor asks for comes from the root provider. `InvokeAsync` runs for every request, and its extra parameters come from that request's scope. So a scoped service like `TaskChanges` belongs in `InvokeAsync`, never in the constructor. The next section shows what happens if you put it there.
+ASP.NET Core creates `ChangesLogger` once, when it builds the pipeline at startup. Its constructor runs before any request exists, so anything the constructor asks for comes from the root provider. `InvokeAsync` runs for every request. Its extra parameters come from that request's scope. So a scoped service like `TaskChanges` belongs in `InvokeAsync`, never in the constructor. The next section shows what happens if you put it there.
 
-A middleware class can also implement the `IMiddleware` interface instead. Then you register it as a service yourself, and ASP.NET Core resolves it from the request's scope on every request, constructor included.
+A middleware class can also implement the `IMiddleware` interface instead. Then you register it as a service yourself. ASP.NET Core resolves it from the request's scope on every request, constructor included.
 
 Controllers are created fresh for every request, so constructor injection works with any lifetime:
 
@@ -565,11 +608,11 @@ public class TasksController(TaskStore store) : ControllerBase
 
 ## Captive dependencies and scope validation
 
-People often treat transient as the safe choice, because "it's always new". It isn't always new. A transient service created for a singleton's constructor is created once, and then it lives exactly as long as the singleton holding it, which is the whole life of the app. The lifetime that matters is the one of whatever holds onto the object. The startup checks below don't flag this case, because they only look at scoped services.
+People often treat transient as the safe choice, because "it's always new". It isn't always new. A transient service created for a singleton's constructor is created once. That transient service then lives exactly as long as the singleton holding it, which is the whole life of the app. The lifetime that matters is the one of whatever holds onto the object. The startup checks below don't flag this case, because they only look at scoped services.
 
 When a longer-lived service holds a shorter-lived one, the shorter-lived one is called a **captive dependency**. It's captured: it can't be replaced or disposed on schedule, because its holder keeps it alive.
 
-Here's one. A singleton imports tasks, and uses `TaskChanges` to do it:
+Here's one. A singleton imports tasks. It uses `TaskChanges` to do it:
 
 ```csharp
 public class TaskImporter(TaskChanges changes)
@@ -605,7 +648,7 @@ Unhandled exception. System.AggregateException: Some services are not able to be
 Read it from the end: a singleton, `TaskImporter`, asks for a scoped service, `TaskChanges`. In `Development`, `WebApplication.CreateBuilder` turns on two checks:
 
 - **`ValidateOnBuild`** checks every registration at startup, so a problem like this fails immediately instead of on the first request.
-- **`ValidateScopes`** forbids singletons from depending on scoped services, and forbids resolving a scoped service from the root provider.
+- **`ValidateScopes`** forbids singletons from depending on scoped services. It also forbids resolving a scoped service from the root provider.
 
 ### In Production, nothing complains
 
@@ -616,7 +659,7 @@ imported with TaskChanges 5104
 imported with TaskChanges 5104
 ```
 
-Every request uses the same `TaskChanges`. It was created once, from the root provider, the first time `TaskImporter` was created, and it's only disposed when the app shuts down. With a real database unit of work, that's one connection and one set of tracked changes shared by every request at once.
+Every request uses the same `TaskChanges`. It was created once, from the root provider, the first time `TaskImporter` was created. It's only disposed when the app shuts down. With a real database unit of work, that's one connection and one set of tracked changes shared by every request at once.
 
 So the checks catch the mistake on your machine, and only there. If you want them in every environment, turn them on explicitly:
 
@@ -644,9 +687,9 @@ In `Development`, this throws:
 Unhandled exception. System.InvalidOperationException: Cannot resolve scoped service 'TaskChanges' from root provider.
 ```
 
-At startup there's no request, so there's no request scope. Asking the root provider for a scoped service would create one that lives until shutdown, the same captive problem in another form. In `Production`, that's exactly what happens, silently. Creating a scope with `app.Services.CreateScope()` gives the service a scope to belong to, and disposing the scope cleans it up.
+At startup there's no request, so there's no request scope. Asking the root provider for a scoped service would create one that lives until shutdown, the same captive problem in another form. In `Production`, that's exactly what happens, silently. Creating a scope with `app.Services.CreateScope()` gives the service a scope to belong to. Disposing the scope cleans the service up.
 
-The middleware constructor from the previous section fails the same way. Move `TaskChanges` from `InvokeAsync` into the constructor, and in `Development` the app fails at startup with the same message. In `Production`, it starts, and every request logs the same `TaskChanges`:
+The middleware constructor from the previous section fails the same way. Move `TaskChanges` from `InvokeAsync` into the constructor. In `Development`, the app then fails at startup with the same message. In `Production`, the app starts. Every request logs the same `TaskChanges`:
 
 ```text
 GET /tasks/1: middleware got TaskChanges 082e
@@ -675,7 +718,7 @@ public class TaskImporter(IServiceScopeFactory scopes)
 
 ## Asking the container directly
 
-Since `IServiceProvider` is itself available as a service, it's tempting to inject it everywhere and ask for whatever you need, when you need it. That pattern is called a **service locator**, and it causes three problems:
+Since `IServiceProvider` is itself available as a service, it's tempting to inject it everywhere and ask for whatever you need, when you need it. That pattern is called a **service locator**. It causes three problems:
 
 - **Hidden dependencies.** The constructor no longer lists what the class needs, so neither readers nor the container can see it.
 - **No startup checks.** `ValidateOnBuild` only checks constructors. A service you look up later can't be checked until it's looked up.
@@ -718,7 +761,7 @@ app.MapGet("/export", (TaskExporter exporter) =>
 });
 ```
 
-Call `/export` three times. Each response names a new file, `d640`, `0f9d`, `2806`, but no `disposed` line appears. Stop the app with Ctrl+C, and they all appear at once:
+Call `/export` three times. Each response names a new file: `d640`, `0f9d` and `2806`. But no `disposed` line appears. Stop the app with Ctrl+C, and the `disposed` lines all appear at once:
 
 ```text
 ExportFile 2806 disposed
@@ -730,7 +773,13 @@ The container did what it promises: it disposed the transients it created, when 
 
 The fixes depend on what the object is. Something the class can create itself, like this file, should be created with `new` and disposed with `using`. Something that needs services of its own should get a scope from `IServiceScopeFactory`, as in the last fix of the previous section.
 
-Asking a provider directly is the right tool in a few places: in `app.Use` lambdas and lambda filters, which have no constructor, in factory lambdas passed to `Add...` methods, and when creating scopes for work that happens outside a request, such as a background job that runs every minute. Everywhere else, put what you need in the constructor or the handler's parameters.
+Asking a provider directly is the right tool in a few places:
+
+- in `app.Use` lambdas and lambda filters, which have no constructor
+- in factory lambdas passed to `Add...` methods
+- when creating scopes for work that happens outside a request, such as a background job that runs every minute
+
+Everywhere else, put what you need in the constructor or the handler's parameters.
 
 <details>
 <summary>The complete <code>Program.cs</code></summary>
@@ -805,13 +854,13 @@ The opening's app registered the store like this:
 builder.Services.AddScoped<TaskStore>();
 ```
 
-The word was `AddScoped`. Every request got its own empty `TaskStore`, saved into it or searched it, and threw it away when the response was sent. Changing it to `AddSingleton` gives every request the same store, and the task stays found.
+The word was `AddScoped`. Every request got its own empty `TaskStore` and saved into it or searched it. Each request's store was thrown away when the response was sent. Changing the word to `AddSingleton` gives every request the same store, so the task stays found.
 
 When an object seems to forget things, or to remember things it shouldn't, these four questions usually find the cause:
 
 1. **Which provider created this object?** A request's scope, or the root provider?
 2. **Is something created once holding something shorter-lived?** Look at singletons and middleware constructors.
-3. **Is validation on?** In `Development` it is; in `Production` the same mistake runs silently.
+3. **Is validation on?** In `Development` it is. In `Production` the same mistake runs silently.
 4. **Who disposes this object, and when?** If the answer is "the root provider, at shutdown", check that it wasn't meant to be cleaned up sooner.
 
 ## Check your understanding
