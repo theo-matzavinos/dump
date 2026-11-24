@@ -44,7 +44,7 @@ Keep exactly as in the English article:
 
 Keep an English technical term in Latin script when Greek developers say it in English. Use Greek where Greek developers do. Borrowed terms take the gender Greek developers use.
 
-This glossary comes from the `angular-change-detection` pilot. It's a draft until loozo settles it; terms marked "check" are open.
+This glossary comes from the `angular-change-detection` pilot. Settled by loozo on 2026-11-24.
 
 | English | Greek text uses | Gender | Note |
 | --- | --- | --- | --- |
@@ -61,9 +61,9 @@ This glossary comes from the `angular-change-detection` pilot. It's a draft unti
 | effect | effect | neuter | |
 | callback | callback | neuter | |
 | promise | promise | neuter | |
-| handler | handler | masculine | «ο handler», check |
-| listener | listener | masculine | «ο event listener», check |
-| timer | timer | masculine | «ο timer», check |
+| handler | handler | masculine | «ο handler» |
+| listener | listener | masculine | «ο event listener» |
+| timer | timer | masculine | «ο timer» |
 | zone (Zone.js) | zone | neuter | «το zone», «το Angular zone» |
 | browser | browser | masculine | |
 | server | server | masculine | |
