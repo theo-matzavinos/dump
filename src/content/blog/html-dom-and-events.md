@@ -2,7 +2,7 @@
 title: "What happens when you click: HTML, the DOM, and browser behavior"
 description: "Follow a small task form from HTML to the live DOM, through event propagation and default actions, then rebuild the same interaction in Angular."
 pubDate: "2026-10-01"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - html
   - dom
@@ -12,13 +12,19 @@ audience:
   - frontend
 ---
 
-You add a click handler to a form's button. The handler runs, and then the whole page reloads anyway. A listener you put on the form fires when someone clicks the button inside it. DevTools shows the input with `value="Read the DOM"`, but the box on screen clearly says something else.
+You add a click handler to a form's button. The handler runs. Then the whole page reloads anyway. A listener you put on the form fires when someone clicks the button inside it. DevTools shows the input with `value="Read the DOM"`. But the box on screen clearly says something else.
 
-Each of these comes from a different layer of the browser: the HTML you wrote, the live objects the browser builds from it, and the events that travel through those objects. This article builds one small task form, first with plain HTML and JavaScript and then in Angular, and watches each layer at work. By the end, all three surprises have a plain explanation.
+Each of these comes from a different layer of the browser:
 
-You'll need to recognize HTML tags and basic JavaScript (variables, functions, objects) to follow along. The [article on rendering strategies](/dump/blog/html-rendering-methods/) explains where a page's HTML comes from; this one starts once that HTML reaches the browser. There's no backend: the tasks exist only while the page is open.
+- the HTML you wrote
+- the live objects the browser builds from it
+- the events that travel through those objects
 
-The Angular example uses Angular 22.2. All the examples use ordinary nested elements; shadow DOM changes some of the event rules and isn't covered here.
+This article builds one small task form, first with plain HTML and JavaScript and then in Angular. Along the way, the article watches each layer at work. By the end, all three surprises have a plain explanation.
+
+You'll need to recognize HTML tags and basic JavaScript (variables, functions, objects) to follow along. The [article on rendering strategies](/dump/blog/html-rendering-methods/) explains where a page's HTML comes from. This one starts once that HTML reaches the browser. There's no backend: the tasks exist only while the page is open.
+
+The Angular example uses Angular 22.2. All the examples use ordinary nested elements. Shadow DOM changes some of the event rules and isn't covered here.
 
 ## Contents
 
@@ -66,20 +72,32 @@ Then serve the folder with a small local web server. From inside the folder, run
 npx serve .
 ```
 
-`npx` comes with Node.js. The first time, it asks to download the `serve` package (answer `y`), then prints the address to open, usually `http://localhost:3000`. If you have Python instead, `python3 -m http.server 8000` does the same job at `http://localhost:8000`. Keep the server running while you work through the article. Later examples load a JavaScript module, and the browser won't load modules from a page opened straight from disk, so it's easiest to serve the page from the start.
+`npx` comes with Node.js. The first time, it asks to download the `serve` package (answer `y`). Then `serve` prints the address to open, usually `http://localhost:3000`. If you have Python instead, `python3 -m http.server 8000` does the same job at `http://localhost:8000`. Keep the server running while you work through the article. Later examples load a JavaScript module. The browser won't load modules from a page opened straight from disk, so it's easiest to serve the page from the start.
 
 ### Elements come with behavior
 
-An **element** is one part of the document, such as the form or the input. Its **attributes** configure it: `type="text"`, `name="title"`, and `required` each do a different job. Elements can contain text and other elements. Here, the button contains a `span`, which contains the text "Add task".
+An **element** is one part of the document, such as the form or the input. Its **attributes** configure it. Each of these does a different job:
+
+- `type="text"`
+- `name="title"`
+- `required`
+
+Elements can contain text and other elements. Here, the button contains a `span`, which contains the text "Add task".
 
 Picking an element picks a behavior, not just a look:
 
 - A link with an `href` takes you to another address when you activate it.
-- A button can receive keyboard focus, and Enter or Space presses it.
+- A button can receive keyboard focus. Enter or Space presses it.
 - A form groups controls and knows how to send their values somewhere.
 - A label names a control. Matching the label's `for` to the input's `id` connects them, so clicking "Task title" focuses the input.
 
-The input has both an `id` and a `name`, and they're used by different things. `id` is how the page finds the element: the label's `for`, `querySelector` in JavaScript, and CSS selectors all use it. `name` is the key the browser uses when it sends the form's values. You can rename one without touching the other.
+The input has both an `id` and a `name`. They're used by different things. `id` is how the page finds the element. These all use it:
+
+- the label's `for`
+- `querySelector` in JavaScript
+- CSS selectors
+
+`name` is the key the browser uses when it sends the form's values. You can rename one without touching the other.
 
 Now click Add task and watch the address bar. With `npx serve`, it goes from
 
@@ -93,19 +111,35 @@ to
 http://localhost:3000/?title=Read+the+DOM
 ```
 
-The form has no `action` attribute, so the browser sends it to the current page. With `method="get"`, the browser puts each named control's value into the address after a `?`. That part is the **query string**: `title` is the input's `name`, `Read+the+DOM` is its value (a space becomes `+`), and the browser loads the page again at that address. (With Python, the same thing happens on port 8000.) The input shows its starting value again because the page itself was reloaded.
+The form has no `action` attribute, so the browser sends it to the current page. With `method="get"`, the browser puts each named control's value into the address after a `?`. That part is the **query string**. In it, `title` is the input's `name`. `Read+the+DOM` is its value (a space becomes `+`). The browser loads the page again at that address. (With Python, the same thing happens on port 8000.) The input shows its starting value again because the page itself was reloaded.
 
 Nothing here added a task to the list. The browser did what forms do by default: it submitted. Adding a list item is something you'll write yourself shortly.
 
-Clear the input and try again. This time the browser refuses to submit and shows a message next to the field, because of `required`. Validation has a lot more to it, but the point here is that HTML gives you working behavior before you've written any JavaScript.
+Clear the input and try again. This time the browser refuses to submit and shows a message next to the field, because of `required`. Validation has a lot more to it. But the point here is that HTML gives you working behavior before you've written any JavaScript.
 
-Build the same button out of a `<div>` and you lose all of it. A `<div>` doesn't take keyboard focus, Enter and Space don't press it, and clicking it doesn't submit the form. You'd have to write each of those yourself.
+Build the same button out of a `<div>` and you lose all of it:
+
+- A `<div>` doesn't take keyboard focus.
+- Enter and Space don't press it.
+- Clicking it doesn't submit the form.
+
+You'd have to write each of those yourself.
 
 ## The browser builds a live object tree
 
-HTML arrives as text. The browser reads the tags, attributes, and nesting, and builds a tree of objects that JavaScript can read and change. That reading step is called **parsing**. The objects follow a standard called the **Document Object Model**, or **DOM**.
+HTML arrives as text. The browser reads the markup and builds a tree of objects that JavaScript can read and change. From the markup, the browser reads:
 
-A **node** is one object in that tree. The document itself, each element, and each piece of text are all nodes.
+- the tags
+- the attributes
+- the nesting
+
+Reading the markup and building the tree are together called **parsing**. The objects follow a standard called the **Document Object Model**, or **DOM**.
+
+A **node** is one object in that tree. These are all nodes:
+
+- the document itself
+- each element
+- each piece of text
 
 ```mermaid
 flowchart LR
@@ -133,9 +167,21 @@ document
          └─ ul
 ```
 
-The real tree also contains the head, the doctype, and text nodes for the whitespace between tags.
+The real tree also contains:
 
-The form is the button's **parent**: the element directly around it. The input and the button are **siblings** because they share that parent. The span is a **child** of the button. The button, form, main, body, and html elements are the span's **ancestors**: start at the span and follow the parents upward to find them.
+- the head
+- the doctype
+- text nodes for the whitespace between tags
+
+The form is the button's **parent**: the element directly around it. The input and the button are **siblings** because they share that parent. The span is a **child** of the button. These elements are the span's **ancestors**:
+
+- the button
+- the form
+- the main element
+- the body element
+- the html element
+
+To find them, start at the span and follow the parents upward.
 
 Open your browser's developer tools (**DevTools**, usually F12) and find the Console tab. It runs JavaScript against the page that's open. Change the heading:
 
@@ -143,13 +189,13 @@ Open your browser's developer tools (**DevTools**, usually F12) and find the Con
 document.querySelector("h1").textContent = "Tasks for today";
 ```
 
-`querySelector("h1")` finds the first `h1` element. A selector such as `"#task-title"` finds the element whose `id` is `task-title`. Setting `textContent` replaces the element's text in the live tree, and the page updates.
+`querySelector("h1")` finds the first `h1` element. A selector such as `"#task-title"` finds the element whose `id` is `task-title`. Setting `textContent` replaces the element's text in the live tree. The page updates to match.
 
-Your `index.html` still says "Task notes". The DOM is the browser's working copy of the page: View Source shows the HTML file as it was downloaded, and the Elements panel in DevTools shows the current tree. They can also differ when the browser repairs invalid nesting while parsing.
+Your `index.html` still says "Task notes". The DOM is the browser's working copy of the page. View Source shows the HTML file as it was downloaded. The Elements panel in DevTools shows the current tree. The file and the tree can also differ when the browser repairs invalid nesting while parsing.
 
 ### Attributes and properties hold different state
 
-An **attribute** is written in the markup, such as `value="Read the DOM"`. A **property** is a value on the JavaScript object, read or written with syntax such as `input.value`. The names match, but for a text input they hold different things.
+An **attribute** is written in the markup, such as `value="Read the DOM"`. A **property** is a value on the JavaScript object, read or written with syntax such as `input.value`. The names match. But for a text input, they hold different things.
 
 Try this in the console:
 
@@ -167,11 +213,11 @@ For a text input:
 - The `value` **attribute** is the starting value, the one the input shows when the page loads.
 - The `.value` **property** is what's in the box right now.
 
-Typing changes the property and leaves the attribute alone. So if you read the attribute to find out what the user typed, you get the starting value instead. That's the third surprise from the opening: the Elements panel shows attributes, and the box shows the property.
+Typing changes the property and leaves the attribute alone. So if you read the attribute to find out what the user typed, you get the starting value instead. That's the third surprise from the opening. The Elements panel shows attributes. The box shows the property.
 
-One wrinkle: on a fresh input the two look linked. Reload, then run `document.querySelector("#task-title").setAttribute("value", "x")`, and the box shows "x". But once the user edits the field, or code sets `.value`, the link breaks: setting the attribute changes only the starting value, and the box keeps its text. So read `.value` for what's in the box, and treat the attribute as the default.
+One wrinkle: on a fresh input, the two look linked. Reload, then run `document.querySelector("#task-title").setAttribute("value", "x")`. The box shows "x". But once the user edits the field, or code sets `.value`, the link breaks. After that, setting the attribute changes only the starting value. The box keeps its text. So read `.value` for what's in the box. Treat the attribute as the default.
 
-Also, setting `.value` from JavaScript doesn't fire an `input` event. Changing a value and announcing that it changed are separate things, and the next section is about the announcing.
+Also, setting `.value` from JavaScript doesn't fire an `input` event. Changing a value and announcing that it changed are separate things. Events are how the browser announces what happened.
 
 ## Events report what happened
 
@@ -187,21 +233,33 @@ document.querySelector("#task-title").addEventListener("input", (event) => {
 
 Paste that into the console and type in the field. Each keystroke logs `input` and the box's current text.
 
-`(event) => { ... }` is an **arrow function**: a short way to write a function. The part in parentheses is its parameter, and the part in braces is its body. You don't call it yourself. The browser calls it every time an `input` event arrives and passes the event object in as `event`. `event.currentTarget` is the element you attached the listener to, here the input. A later section shows why that's worth naming.
+`(event) => { ... }` is an **arrow function**: a short way to write a function. The part in parentheses is its parameter. The part in braces is its body. You don't call it yourself. The browser calls it every time an `input` event arrives and passes the event object in as `event`. `event.currentTarget` is the element you attached the listener to, here the input. A later section shows why that's worth naming.
 
 Three event types matter for the task form:
 
-- **`click`** fires when the button is activated. That includes a mouse click, a tap, and pressing Enter or Space while the button has focus.
-- **`input`** fires when the user changes the input's text, by typing, pasting, or deleting.
+- **`click`** fires when the button is activated. That includes:
+  - a mouse click
+  - a tap
+  - pressing Enter or Space while the button has focus
+- **`input`** fires when the user changes the input's text by:
+  - typing
+  - pasting
+  - deleting
 - **`submit`** fires on the form when the browser is about to submit it. It comes after the browser's built-in checks, such as `required`, have passed. Those checks are called **native constraint validation**.
 
 ### Listen for the form's submit event
 
-"Add this task" is something the form does, and there's more than one way to start it: clicking Add task, pressing Enter in the text field, or code calling `form.requestSubmit()`. The `submit` event fires on the form for all of them.
+"Add this task" is something the form does. There's more than one way to start it:
+
+- clicking Add task
+- pressing Enter in the text field
+- code calling `form.requestSubmit()`
+
+The `submit` event fires on the form for all of them.
 
 `submit` also waits for the browser's checks. If the field is empty, `required` blocks the submission and `submit` never fires. A click listener on the button runs on every click, including the ones where the field is empty and nothing gets submitted. So the code that adds a task belongs in a `submit` listener.
 
-(`form.submit()` also exists, but it skips the `submit` event and the validation checks. Use `requestSubmit()` when you want the normal path.)
+(`form.submit()` also exists. But it skips the `submit` event and the validation checks. Use `requestSubmit()` when you want the normal path.)
 
 Adding a listener doesn't stop the browser from submitting. Paste this, then click Add task:
 
@@ -211,19 +269,28 @@ document.querySelector("#task-form").addEventListener("submit", (event) => {
 });
 ```
 
-The message flashes in the console and the page reloads anyway. That's the first surprise from the opening. To keep console messages across a reload, turn on "Preserve log" in the Console settings. A reload also removes every listener you added from the console, which is handy: reload between experiments so old listeners don't pile up.
+The message flashes in the console. The page reloads anyway. That's the first surprise from the opening. To keep console messages across a reload, turn on "Preserve log" in the Console settings. A reload also removes every listener you added from the console. That's handy: reload between experiments so old listeners don't pile up.
 
 ## Events travel down and back up the tree
 
 Say you click the "Add task" text. That text is inside the span, so the span is the **target**: the element the click happened on.
 
-The span has ancestors around it: the button, form, main, body, and html elements, then the document. Those objects form a path from the document down to the span. The browser already knows the target, so it doesn't search the tree for it. It just walks that path.
+The span has ancestors around it. From the nearest outward, they are:
+
+1. the button
+2. the form
+3. the main element
+4. the body element
+5. the html element
+6. the document
+
+Those objects form a path from the document down to the span. The browser already knows the target, so it doesn't search the tree for it. It just walks that path.
 
 It walks the path **down to the span, then back up**:
 
-1. **Down the tree, the capturing phase.** Starting at the document, the browser visits `html`, `body`, `main`, `form`, and `button`, in that order. At each one, it runs the listeners registered for the way down.
+1. **Down the tree, the capturing phase.** Starting at the document, the browser visits `html` → `body` → `main` → `form` → `button`, in that order. At each one, it runs the listeners registered for the way down.
 2. **At the span, the target phase.** The browser reaches the clicked element and runs its listeners.
-3. **Back up the tree, the bubbling phase.** `click` events bubble, so the browser visits `button`, `form`, `main`, `body`, `html`, and finally the document, running the listeners registered for the way up.
+3. **Back up the tree, the bubbling phase.** `click` events bubble, so the browser visits `button` → `form` → `main` → `body` → `html` → the document. At each one, it runs the listeners registered for the way up.
 
 ```text
 Down:  document → html → body → main → form → button
@@ -233,11 +300,11 @@ Target:                                          span
 Up:    document ← html ← body ← main ← form ← button
 ```
 
-This walk is called **event propagation**. Only the objects on the path take part: the input next to the button and the task list are never visited. An object is still on the path even if nothing is listening on it.
+This walk is called **event propagation**. Only the objects on the path take part. The input next to the button and the task list are never visited. An object is still on the path even if nothing is listening on it.
 
-It's one click, making both trips, and its target stays the span the whole time. The form and the button don't create clicks of their own. That's the second surprise from the opening: a listener on the form runs for a click on the button because the form is on the click's path. "Capture" here just names the trip down; it doesn't mean catching or stopping the click. "Bubble" names the trip up.
+It's one click, making both trips. Its target stays the span the whole time. The form and the button don't create clicks of their own. That's the second surprise from the opening. A listener on the form runs for a click on the button because the form is on the click's path. "Capture" here just names the trip down. The word doesn't mean catching or stopping the click. "Bubble" names the trip up.
 
-The full path starts one step earlier, at `window`, the object that represents the browser tab around the document. Its capture listeners run before the document's, and its bubbling listeners run last.
+The full path starts one step earlier, at `window`, the object that represents the browser tab around the document. `window`'s capture listeners run before the document's. `window`'s bubbling listeners run last.
 
 ### Choose which trip a listener joins
 
@@ -258,7 +325,7 @@ So far you've pasted code into the console. For the longer examples, put the cod
 <script type="module" src="./app.js"></script>
 ```
 
-`type="module"` loads `app.js` as a JavaScript module. A module script runs after the browser has parsed the whole page, so the elements already exist when your code looks them up. Browsers fetch modules with stricter security checks than regular scripts, and in Chrome a page opened from a `file://` address fails those checks and the module never loads. That's why you're serving the folder.
+`type="module"` loads `app.js` as a JavaScript module. A module script runs after the browser has parsed the whole page, so the elements already exist when your code looks them up. Browsers fetch modules with stricter security checks than regular scripts. In Chrome, a page opened from a `file://` address fails those checks, so the module never loads. That's why you're serving the folder.
 
 Put this in `app.js`, then reload the page:
 
@@ -296,7 +363,7 @@ span: target — reached the clicked element
 document: bubble — back at the document
 ```
 
-The document's first listener runs before the span's because it joined the trip down. Its second listener runs after the span's because it joined the trip up. Both see the same click, at different points along the path. The `submit` listener at the bottom stops the page from reloading so you can read the log; the section on default actions explains how.
+The document's first listener runs before the span's because it joined the trip down. Its second listener runs after the span's because it joined the trip up. Both see the same click, at different points along the path. The `submit` listener at the bottom stops the page from reloading so you can read the log. The section on default actions explains how.
 
 ### Add listeners along the path
 
@@ -371,20 +438,26 @@ button bubble     3      add-label   add-task
 form bubble       3      add-label   task-form
 ```
 
-`eventPhase` is `1` on the way down, `2` at the target, and `3` on the way up. If you click the button's padding instead, the button becomes the target and the span's listeners don't run at all.
+`eventPhase` is:
+
+- `1` on the way down
+- `2` at the target
+- `3` on the way up
+
+If you click the button's padding instead, the button becomes the target. The span's listeners don't run at all.
 
 ### Two different targets
 
 The log shows two properties that are easy to mix up:
 
 - **`target`** is the element the click happened on. It's the span in every row.
-- **`currentTarget`** is the element whose listener is running right now. Inside the form's listeners it's the form; inside the button's, the button.
+- **`currentTarget`** is the element whose listener is running right now. Inside the form's listeners, it's the form. Inside the button's, it's the button.
 
 Use `currentTarget` when you want the element you attached the listener to. Use `target` when a listener on an ancestor needs to know which element inside it was clicked. That second case is what the task list needs, a couple of sections from now.
 
 ## Cancel the browser's default action
 
-You've now seen the two halves of the first surprise. The click handler ran, and then the browser did what forms do: it submitted, which reloaded the page. That built-in response is the event's **default action**. Following a link and submitting a form are both default actions.
+You've now seen the two halves of the first surprise. The click handler ran. Then the browser did what forms do: it submitted, which reloaded the page. That built-in response is the event's **default action**. Following a link and submitting a form are both default actions.
 
 Replace `app.js` with a script that adds tasks instead:
 
@@ -415,20 +488,37 @@ form.addEventListener("submit", (event) => {
 });
 ```
 
-Reload and add a few tasks. Each one shows up in the list with a Remove button, the field clears, and the page stays put. (The Remove buttons don't do anything yet; the next section wires them up.)
+Reload and add a few tasks. For each one:
+
+- the task shows up in the list with a Remove button
+- the field clears
+- the page stays put
+
+(The Remove buttons don't do anything yet. The next section wires them up.)
 
 Here's what the listener does, in order:
 
 1. `event.preventDefault()` tells the browser to skip the default action for this event. For a `submit` event, that means the form isn't sent and the page doesn't reload.
 2. `input.value.trim()` reads what's in the box and removes spaces from both ends. If nothing's left, the listener stops. `required` alone would accept a title made of spaces.
-3. `document.createElement("li")` makes a new list item, `textContent` puts the title in it, and `append` adds a space and a `type="button"` button after the title. `type="button"` matters: a button's default type inside a form is `submit`.
-4. `list.append(item)` adds the item to the end of the list, and the last line clears the field.
+3. These lines build the row:
+   - `document.createElement("li")` makes a new list item.
+   - `textContent` puts the title in it.
+   - `append` adds a space and a `type="button"` button after the title.
+
+   `type="button"` matters: a button's default type inside a form is `submit`.
+4. `list.append(item)` adds the item to the end of the list. The last line clears the field.
 
 The script sets `textContent` rather than `innerHTML` because a task title is text. If someone types `<strong>Read</strong>`, they should see those characters, not bold text. `innerHTML` would turn the title into elements.
 
-`preventDefault()` only cancels the default action. The `submit` event still travels its full path, so a listener on an ancestor still hears it. `event.cancelable` tells you whether the browser lets you cancel this event's default action, and `event.defaultPrevented` tells you whether a listener already has.
+`preventDefault()` only cancels the default action. The `submit` event still travels its full path, so a listener on an ancestor still hears it. `event.cancelable` tells you whether the browser lets you cancel this event's default action. `event.defaultPrevented` tells you whether a listener already has.
 
-The click and the submit are separate events. Cancelling the button's click would also stop that click from submitting the form, but `form.requestSubmit()` from code doesn't click anything and would still submit. Clicking the button, pressing Enter in the field, and `requestSubmit()` all fire the `submit` event, so that's where to cancel it. (`form.submit()` is the exception from earlier: it skips `submit` entirely, so no listener can cancel it.)
+The click and the submit are separate events. Cancelling the button's click would also stop that click from submitting the form. But `form.requestSubmit()` from code doesn't click anything and would still submit. These all fire the `submit` event:
+
+- clicking the button
+- pressing Enter in the field
+- `requestSubmit()`
+
+So the `submit` event is where to cancel the submission. (`form.submit()` is the exception from earlier: it skips `submit` entirely, so no listener can cancel it.)
 
 Reloading the page still clears the list. The script changes the live DOM, not your `index.html` and not a database.
 
@@ -449,13 +539,19 @@ list.addEventListener("click", (event) => {
 });
 ```
 
-Reload, add two or three tasks, and remove one. Every row's button works, including rows that didn't exist when this listener was added. That's the payoff of delegation: a click on any Remove button bubbles up to the list, wherever and whenever that button was created.
+Try it:
+
+1. Reload.
+2. Add two or three tasks.
+3. Remove one.
+
+Every row's button works, including rows that didn't exist when this listener was added. That's the payoff of delegation. A click on any Remove button bubbles up to the list, wherever and whenever that button was created.
 
 The listener runs for every click inside the list, so it checks what was clicked first:
 
 - `event.target` is the element the click happened on. That might be the Remove button, or it might be the `li` if you clicked the title text.
 - `closest("button")` checks that element, then its parents, and returns the first one that matches the selector. If the click landed on the button, or on something inside the button (such as an icon added later), you get the button. If it landed on the title, there's no button on the way up, so you get `null` and the listener stops.
-- `removeButton.closest("li")` finds the button's row, and `remove()` takes it out of the tree.
+- `removeButton.closest("li")` finds the button's row. `remove()` takes that row out of the tree.
 
 Delegation relies on the trip up, so it works with events that bubble, such as `click`, `input`, and `submit`.
 
@@ -488,7 +584,13 @@ form.addEventListener("submit", (event) => {
 });
 ```
 
-Reload, make sure the input isn't empty, and click Add task:
+Run the experiment:
+
+1. Reload.
+2. Make sure the input isn't empty.
+3. Click Add task.
+
+You should see:
 
 ```text
 A
@@ -505,15 +607,15 @@ A
 submit still happened
 ```
 
-This time B is skipped too. But in both versions, the form was still submitted. The button press starts submission as its default action, and the browser then fires a separate event, `submit`, at the form. Stopping the click's trip doesn't cancel that. Only the `submit` listener's `preventDefault()` keeps the page open here. Delete that listener and the page reloads in both versions.
+This time B is skipped too. But in both versions, the form was still submitted. The button press starts submission as its default action. The browser then fires a separate event, `submit`, at the form. Stopping the click's trip doesn't cancel that. Only the `submit` listener's `preventDefault()` keeps the page open here. Delete that listener and the page reloads in both versions.
 
-(One detail if you ever stop propagation at the target: the target's capture listeners and its other listeners run as two separate groups. `stopPropagation()` in one of the span's capture listeners lets the rest of its capture listeners run, but skips its other listeners and everything on the way back up.)
+(One detail if you ever stop propagation at the target: the target's capture listeners and its other listeners run as two separate groups. `stopPropagation()` in one of the span's capture listeners lets the rest of its capture listeners run. But that call skips the span's other listeners and everything on the way back up.)
 
 If you catch yourself adding `stopPropagation()` to make a bug go away, check two things first: which element the listener is on, and whether you meant `preventDefault()`. Usually that's the real fix.
 
 ## The same form in Angular
 
-Angular builds the same kind of DOM and uses the browser's own events. What changes is how you describe the page: instead of creating and appending elements yourself, you keep the data in the component and let Angular keep the elements in sync with it.
+Angular builds the same kind of DOM and uses the browser's own events. What changes is how you describe the page. Instead of creating and appending elements yourself, you keep the data in the component. You let Angular keep the elements in sync with that data.
 
 This example keeps that data in two **signals**. A signal is an Angular object that holds one value:
 
@@ -524,7 +626,7 @@ This example keeps that data in two **signals**. A signal is an Angular object t
 
 When a signal used by the template gets a new value, Angular updates the parts of the page that depend on it.
 
-The template uses a few pieces of syntax, and each one maps to something you've already done by hand:
+The template uses a few pieces of syntax. Each one maps to something you've already done by hand:
 
 - **`(submit)="addTask($event)"`** adds a listener for the form's native `submit` event, like `addEventListener("submit", ...)`.
 - **`$event`** is the browser's event object, passed to `addTask`.
@@ -590,27 +692,39 @@ export class TaskNotes {
 }
 ```
 
-`addTask` follows the same steps as the plain script: cancel the submission, trim the title, then add the task. `[...tasks, task]` creates a new array containing the existing tasks followed by the new one, and `update` stores that array in the signal. Angular then adds the matching `li`.
+`addTask` follows the same steps as the plain script:
+
+1. Cancel the submission.
+2. Trim the title.
+3. Add the task.
+
+`[...tasks, task]` creates a new array containing the existing tasks followed by the new one. `update` stores that array in the signal. Angular then adds the matching `li`.
 
 To try it, add `TaskNotes` to the `imports` array of a component in an existing Angular project (such as the root component that `ng new` generates) and put `<task-notes />` in that component's template. The example doesn't use Angular's forms package on purpose, so you can see the native events directly.
 
-Notice that `addTask` still calls `preventDefault()`. Writing `(submit)` adds a listener, the same as `addEventListener` did, and a listener alone doesn't cancel the default action. Without that line, the page would reload just like before.
+Notice that `addTask` still calls `preventDefault()`. Writing `(submit)` adds a listener, the same as `addEventListener` did. A listener alone doesn't cancel the default action. Without that line, the page would reload just like before.
 
-The browser rules still apply underneath. Clicking the span still sends a native click down to the span and back up through the button, the form, and the component's **host element** (the `<task-notes>` element Angular renders the template into). The `required` check still runs before `submit` fires, because nothing replaced it.
+The browser rules still apply underneath. Clicking the span still sends a native click down to the span. The click comes back up through:
+
+- the button
+- the form
+- the component's **host element** (the `<task-notes>` element Angular renders the template into)
+
+The `required` check still runs before `submit` fires, because nothing replaced it.
 
 How Angular decides when to update the page after a signal changes is its own topic, covered in the [change detection article](/dump/blog/angular-change-detection/).
 
 ### Native events and component outputs
 
-`(click)` on a button listens for the browser's click event. A component can also define its own events, called **outputs**, such as "a task was added". A parent listens with the same parentheses, for example `(taskAdded)="save($event)"`, but there `$event` is whatever value the component sent, not a browser `Event` object.
+`(click)` on a button listens for the browser's click event. A component can also define its own events, called **outputs**, such as "a task was added". A parent listens with the same parentheses, for example `(taskAdded)="save($event)"`. But there, `$event` is whatever value the component sent, not a browser `Event` object.
 
-The syntax matches, but outputs don't travel through the DOM. Only the parent that bound `(taskAdded)` on that component hears it; there's no capture or bubbling. The [component composition article](/dump/blog/angular-component-composition/) covers designing inputs and outputs.
+The syntax matches. But outputs don't travel through the DOM. Only the parent that bound `(taskAdded)` on that component hears the output. There's no capture or bubbling. The [component composition article](/dump/blog/angular-component-composition/) covers designing inputs and outputs.
 
 ## Back to the three surprises
 
 Here are the three surprises from the opening, now with their causes:
 
-- **The page reloaded even though the click handler ran.** Your handler ran, and then the browser did its default action for a submit button: it submitted the form. Calling `stopPropagation()` doesn't change that. Call `preventDefault()` on the form's `submit` event.
+- **The page reloaded even though the click handler ran.** Your handler ran. Then the browser did its default action for a submit button: it submitted the form. Calling `stopPropagation()` doesn't change that. Call `preventDefault()` on the form's `submit` event.
 - **A listener on the form ran for a click on the button.** The form is an ancestor of the button, so it's on the click's path. The click bubbles up through it after reaching the button. `event.target` tells you what was actually clicked.
 - **DevTools showed `value="Read the DOM"` while the box showed something else.** The Elements panel shows the `value` attribute, which is the starting value. The box shows the `.value` property, which is what the user typed.
 
