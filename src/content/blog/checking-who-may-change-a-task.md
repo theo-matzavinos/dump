@@ -2,6 +2,7 @@
 title: "Valid token, wrong task: checking who may change a task in ASP.NET Core"
 description: "Why a role on an endpoint can't decide whether a user may change a particular task, how to find the caller's own row from a Keycloak token, and why the per-task check belongs in the UPDATE that changes the task, with the race that slips past a check made first and two EF Core traps in the fix."
 pubDate: "2026-10-20T14:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -11,16 +12,26 @@ audience:
   - backend
 ---
 
-Grace has no role on the task board. She can sign in, read tasks, and work on the tasks assigned to her. Ada's task "Write the release notes" isn't one of them, but this request works:
+Grace has no role on the task board. She can:
+
+- sign in
+- read tasks
+- work on the tasks assigned to her
+
+Ada's task "Write the release notes" isn't one of them. But this request works:
 
 ```text
 POST /tasks/1/complete    Authorization: Bearer <Grace's token>
 204 No Content
 ```
 
-Task 1 is now done, and Ada gets an email: "Completed: Write the release notes". The API checked Grace's token, so it knew exactly who sent the request. So why did it let her?
+Task 1 is now done. Ada gets an email: "Completed: Write the release notes". The API checked Grace's token, so it knew exactly who sent the request. But it never asked whose task Grace was completing.
 
-You'll need [the token article](/dump/blog/what-an-api-must-check-in-a-token/) for how the API checks a Keycloak token and reads its roles, [EF Core behind the scenes](/dump/blog/ef-core-behind-the-scenes/) for `ExecuteUpdate`, and [the transactions article](/dump/blog/transactions-and-concurrent-edits/) for row locks and what PostgreSQL's Read Committed level lets a statement see.
+You'll need:
+
+- [the token article](/dump/blog/what-an-api-must-check-in-a-token/) for how the API checks a Keycloak token and reads its roles
+- [EF Core behind the scenes](/dump/blog/ef-core-behind-the-scenes/) for `ExecuteUpdate`
+- [the transactions article](/dump/blog/transactions-and-concurrent-edits/) for row locks and what PostgreSQL's Read Committed level lets a statement see
 
 ## Contents
 
@@ -36,9 +47,23 @@ You'll need [the token article](/dump/blog/what-an-api-must-check-in-a-token/) f
 
 ## Set up the example
 
-The examples use the .NET 10 SDK (ASP.NET Core 10.0.13), EF Core 10.0.4 with Npgsql 10.0.3, Keycloak 26.8.1 in a Docker container, and PostgreSQL 18.6, with the API in the `Production` environment.
+The examples use:
 
-The code starts from the task board at the end of [the token article](/dump/blog/what-an-api-must-check-in-a-token/): JwtBearer checks Keycloak's tokens, realm roles are mapped from `realm_access`, the `/tasks` group requires a signed-in user, and `POST /tasks` requires the `editor` policy. [The layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) and [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/) compare its layout and endpoint style with the alternatives. Completing a task still mails the assignee through the mail service from [the idempotency keys article](/dump/blog/idempotency-keys-and-repeated-requests/).
+- the .NET 10 SDK (ASP.NET Core 10.0.13)
+- EF Core 10.0.4 with Npgsql 10.0.3
+- Keycloak 26.8.1 in a Docker container
+- PostgreSQL 18.6
+
+The API runs in the `Production` environment.
+
+The code starts from the task board at the end of [the token article](/dump/blog/what-an-api-must-check-in-a-token/):
+
+- JwtBearer checks Keycloak's tokens.
+- Realm roles are mapped from `realm_access`.
+- The `/tasks` group requires a signed-in user.
+- `POST /tasks` requires the `editor` policy.
+
+[The layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) and [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/) compare its layout and endpoint style with the alternatives. Completing a task still mails the assignee through the mail service from [the idempotency keys article](/dump/blog/idempotency-keys-and-repeated-requests/).
 
 Two setup changes. In `keycloak/taskboard-realm.json`, Ada and Grace get fixed IDs, so that the SQL later in the article can refer to them:
 
@@ -55,9 +80,17 @@ UPDATE tasks SET title = 'Write the release notes', status = 0, assignee_id = 10
 UPDATE tasks SET title = 'Check the search filters', status = 0, assignee_id = 1002 WHERE id = 2;
 ```
 
-The insert returns `1001` and `1002`, after the 1,000 generated users, and status `0` is "To do".
+The insert returns `1001` and `1002`, after the 1,000 generated users. Status `0` is "To do".
 
-Restricting which tasks someone may read, endpoints that assign tasks, creating users when they first sign in, Keycloak's own authorization services and external policy engines, OAuth scopes as permissions, audit logs, and runnable SQL Server or MySQL examples are outside this article's scope.
+These are outside this article's scope:
+
+- restricting which tasks someone may read
+- endpoints that assign tasks
+- creating users when they first sign in
+- Keycloak's own authorization services and external policy engines
+- OAuth scopes as permissions
+- audit logs
+- runnable SQL Server or MySQL examples
 
 ## Who may do what on the task board
 
@@ -71,7 +104,7 @@ Before fixing anything, write the rules down:
 
 So an unassigned task can only be started or completed by an editor.
 
-The rows answer two different kinds of question. "May this user edit tasks?" depends only on who's calling, and the token answers it: Ada's token carries the `editor` role and Grace's doesn't. "May this user complete task 1?" depends on the task too: which one it is and whom it's assigned to. The token can't answer that, because it says nothing about tasks.
+The rows answer two different kinds of question. "May this user edit tasks?" depends only on who's calling. The token answers it: Ada's token carries the `editor` role and Grace's doesn't. "May this user complete task 1?" depends on the task too: which one it is and whom it's assigned to. The token can't answer that, because it says nothing about tasks.
 
 OWASP's list of API security risks has a name for missing each kind. Reaching an operation your role shouldn't is "Broken Function Level Authorization" (API5). Acting on an object that isn't yours is "Broken Object Level Authorization" (API1), first on the list. OWASP's authorization cheat sheet puts the second one this way: "Just because a user has access to an object of a particular type does not mean they should have access to every object of that particular type."
 
@@ -89,17 +122,17 @@ tasks.MapPut("/{id:int}", Replace).RequireAuthorization("editor");
 tasks.MapPatch("/{id:int}", Patch).RequireAuthorization("editor");
 ```
 
-Grace now gets `403` for both, and Ada still gets `204`.
+Grace now gets `403` for both. Ada still gets `204`.
 
-ASP.NET Core also has a setting aimed at forgotten endpoints, the **fallback policy**. Microsoft's policy documentation explains when it applies: "The fallback policy, not the default policy, applies to endpoints that don't specify authorization metadata." It wouldn't have caught this gap, though. `PUT` inherits the group's `RequireAuthorization()`, so it already required a signed-in user, just not an editor. And it covers everything that has no metadata: with a fallback policy that requires a signed-in user, `/openapi/v1.json` answered `401` without a token until `MapOpenApi()` got `.AllowAnonymous()`, and an unknown path answered `401` instead of `404`. The task board keeps its `RequireAuthorization()` on the route group instead.
+ASP.NET Core also has a setting aimed at forgotten endpoints, the **fallback policy**. Microsoft's policy documentation explains when it applies: "The fallback policy, not the default policy, applies to endpoints that don't specify authorization metadata." It wouldn't have caught this gap, though. `PUT` inherits the group's `RequireAuthorization()`, so it already required a signed-in user, just not an editor. And the fallback policy covers everything that has no metadata. With a fallback policy that requires a signed-in user, `/openapi/v1.json` answered `401` without a token until `MapOpenApi()` got `.AllowAnonymous()`. An unknown path answered `401` instead of `404`. The task board keeps its `RequireAuthorization()` on the route group instead.
 
-That leaves the start and complete rule. Can a policy express "the task's assignee"?
+That leaves the start and complete rule. Whether a policy can express "the task's assignee" depends on what a policy can see when it runs.
 
 ## What a policy can see
 
-A **policy** is a list of requirements. Each requirement is checked by one or more **handlers**, classes that look at the request's user and decide whether the requirement is met. `RequireRole("editor")` adds one requirement, and ASP.NET Core brings the handler that checks it.
+A **policy** is a list of requirements. Each requirement is checked by one or more **handlers**, classes that look at the request's user and decide whether the requirement is met. `RequireRole("editor")` adds one requirement. ASP.NET Core brings the handler that checks it.
 
-The `editor` policy on `complete` would stop Grace on Ada's task, but it stops her on her own task too:
+The `editor` policy on `complete` would stop Grace on Ada's task. But it stops her on her own task too:
 
 ```csharp
 tasks.MapPost("/{id:int}/complete", Handle).RequireAuthorization("editor");
@@ -109,23 +142,23 @@ tasks.MapPost("/{id:int}/complete", Handle).RequireAuthorization("editor");
 Grace  POST /tasks/2/complete    403   (task 2 is Grace's)
 ```
 
-The log says why: `RolesAuthorizationRequirement:User.IsInRole must be true for one of the following roles: (editor)`. The rule needs "or the assignee", and nothing in a role knows whose task this is.
+The log says why: `RolesAuthorizationRequirement:User.IsInRole must be true for one of the following roles: (editor)`. The rule needs "or the assignee". Nothing in a role knows whose task this is.
 
 A custom handler can't find out either, because of when it runs. The authorization middleware runs the endpoint's policies after routing has picked the endpoint and before the endpoint's handler runs, as [the request pipeline article](/dump/blog/aspnet-core-request-pipeline/#routing-picks-an-endpoint-and-a-later-step-runs-it) describes. At that point nothing has loaded the task. Microsoft's resource-based authorization page says the same about the `[Authorize]` attribute: "Attribute evaluation occurs before data binding and before execution of any method that loads a resource."
 
-Besides the user, a handler receives a **resource**, the thing being accessed. For an endpoint's policy, the middleware passes the request's `HttpContext` as the resource. A handler can declare the type of resource it checks. One declared as `AuthorizationHandler<ChangeTaskRequirement, TaskAssignee>` checks a requirement named `ChangeTaskRequirement`, and ASP.NET Core calls it only when the resource is a `TaskAssignee`, a small record holding a task's assignee. In an endpoint's policy it never is. With such a handler in a policy on `complete`, Grace got `403` on her own task, the handler never ran, and nothing warned about it.
+Besides the user, a handler receives a **resource**, the thing being accessed. For an endpoint's policy, the middleware passes the request's `HttpContext` as the resource. A handler can declare the type of resource it checks. One declared as `AuthorizationHandler<ChangeTaskRequirement, TaskAssignee>` checks a requirement named `ChangeTaskRequirement`. ASP.NET Core calls that handler only when the resource is a `TaskAssignee`, a small record holding a task's assignee. In an endpoint's policy, the resource is never a `TaskAssignee`. With such a handler in a policy on `complete`, Grace got `403` on her own task. The handler never ran, and nothing warned about it.
 
-A handler can instead read the task ID from the route and load the task itself. That works for tasks that exist, but it answers `403` for a task that doesn't, because the endpoint, which would answer `404`, never runs. And since it uses `TaskBoardDb`, it has to be registered as scoped. Registered as a singleton, one handler, and so one `DbContext`, served 40 concurrent requests, and 39 of them failed with `500`; in `Development`, scope validation refused to start the app, as [the dependency injection article](/dump/blog/aspnet-core-dependency-injection/#captive-dependencies-and-scope-validation) explains.
+A handler can instead read the task ID from the route and load the task itself. That works for tasks that exist. But such a handler answers `403` for a task that doesn't, because the endpoint, which would answer `404`, never runs. And since the handler uses `TaskBoardDb`, it has to be registered as scoped. Registered as a singleton, one handler, and so one `DbContext`, served 40 concurrent requests. Of those, 39 failed with `500`. In `Development`, scope validation refused to start the app, as [the dependency injection article](/dump/blog/aspnet-core-dependency-injection/#captive-dependencies-and-scope-validation) explains.
 
-So the per-task check belongs in the endpoint, which has the task's ID and loads its row anyway. It has to compare the task's assignee with the caller. But the task stores `assignee_id`, an ID from the `users` table, and the token carries `sub`, Keycloak's ID. Which `users` row is Grace?
+So the per-task check belongs in the endpoint, which has the task's ID and loads its row anyway. The endpoint has to compare the task's assignee with the caller. But the task stores `assignee_id`, an ID from the `users` table. The token carries `sub`, Keycloak's ID. To compare them, the task board needs a link between a `users` row and the `sub` in a token.
 
 ## Which users row is the caller
 
 Grace's token says `"sub": "8a0e6f0e-4b8e-4c55-9f4a-2d3c1b7a0002"`. In the `users` table she's `1002`. Nothing connects the two yet.
 
-Other claims look like they could. The token has `email`, and `users` has an `email` column. But OpenID Connect, the protocol Keycloak issues these tokens with, rules that out: "the claimed email address for a given End-User MAY change over time. Therefore, other Claims such as email, phone_number, preferred_username, and name MUST NOT be used as unique identifiers for the End-User". In Keycloak, users can edit their own email by default. Grace changed hers to `user876@example.com` through Keycloak's account API, the one its account page uses, and her next token carried it with `"email_verified": false`. A build that matched the assignee by email then let her complete user 876's task with `204`.
+Other claims look like they could. The token has `email`, and `users` has an `email` column. But OpenID Connect, the protocol Keycloak issues these tokens with, rules that out: "the claimed email address for a given End-User MAY change over time. Therefore, other Claims such as email, phone_number, preferred_username, and name MUST NOT be used as unique identifiers for the End-User". In Keycloak, users can edit their own email by default. Grace changed hers to `user876@example.com` through Keycloak's account API, the one its account page uses. Her next token carried it with `"email_verified": false`. A build that matched the assignee by email then let her complete user 876's task with `204`.
 
-A custom claim that carries the `users` ID is the other tempting shortcut. Keycloak ignores user attributes its user profile doesn't declare: setting one through the admin API answered `204` and stored nothing. Declared as editable by users, Grace set hers to `1001` and her next token said `1001`. Declared as editable by admins only, it's safe, but someone has to set it in Keycloak for every user.
+A custom claim that carries the `users` ID is the other tempting shortcut. Keycloak ignores user attributes its user profile doesn't declare. Setting one through the admin API answered `204` and stored nothing. With the attribute declared as editable by users, Grace set hers to `1001`. Her next token said `1001`. Declared as editable by admins only, the attribute is safe. But someone has to set it in Keycloak for every user.
 
 OpenID Connect names the identifier that stays put: "the only guaranteed unique identifier for a given End-User is the combination of the iss Claim and the sub Claim." The task board trusts one issuer, so `sub` is enough. Store it on the user's row, in `Data/Entities.cs` and `Data/TaskBoardDb.cs`:
 
@@ -144,9 +177,9 @@ CREATE UNIQUE INDEX ix_users_keycloak_id ON users (keycloak_id);
 
 What to notice:
 
-- The column is `text`, not `uuid`. Keycloak's IDs look like UUIDs here, but users that a user storage provider serves without copying them into Keycloak's own database get IDs of the form `f:<provider>:<id>`.
+- The column is `text`, not `uuid`. Keycloak's IDs look like UUIDs here. But users that a user storage provider serves without copying them into Keycloak's own database get IDs of the form `f:<provider>:<id>`.
 - It allows null, because the 1,000 existing users aren't linked to anyone in Keycloak. PostgreSQL's unique index allows any number of nulls.
-- The migration only adds, so the build that's still running keeps working, which is the expand step from [the schema changes article](/dump/blog/changing-the-schema-without-breaking-the-app/#expand-migrate-contract). After applying it, the previous build still answered `200` to `GET /tasks/2` and `204` to Grace's `start`. Apply it with the release's bundle before the new build starts, as that article does.
+- The migration only adds, so the build that's still running keeps working. That's the expand step from [the schema changes article](/dump/blog/changing-the-schema-without-breaking-the-app/#expand-migrate-contract). After applying it, the previous build still answered `200` to `GET /tasks/2` and `204` to Grace's `start`. Apply it with the release's bundle before the new build starts, as that article does.
 
 Then link Ada's and Grace's rows:
 
@@ -155,13 +188,19 @@ UPDATE users SET keycloak_id = '8a0e6f0e-4b8e-4c55-9f4a-2d3c1b7a0001' WHERE emai
 UPDATE users SET keycloak_id = '8a0e6f0e-4b8e-4c55-9f4a-2d3c1b7a0002' WHERE email = 'grace@example.com';
 ```
 
-Matching by email is fine here: it runs once, and a person checks the result. In a real system, an admin tool links rows, or the API links a user the first time they sign in; both need the same care about which claims to trust.
+Matching by email is fine here. It runs once, and a person checks the result. In a real system, an admin tool links rows, or the API links a user the first time they sign in. Both need the same care about which claims to trust.
 
-So Grace is the row whose `keycloak_id` equals her token's `sub`, and task 2 is hers because its `assignee_id` is that row. Now the endpoint can check it.
+So Grace is the row whose `keycloak_id` equals her token's `sub`. Task 2 is hers because its `assignee_id` is that row. Now the endpoint can check whether a task is the caller's.
 
 ## Checking after loading the task
 
-The most direct version loads the assignee, compares, and only then changes the task. In `CompleteTask.cs`:
+The most direct version works in three steps:
+
+1. It loads the assignee.
+2. It compares the assignee with the caller.
+3. Only then does it change the task.
+
+In `CompleteTask.cs`:
 
 ```csharp
 public static async Task<Results<NoContent, NotFound, ForbidHttpResult>> Handle(int id, ClaimsPrincipal user, TaskBoardDb db, TimeProvider clock, IMailSender mailSender, CancellationToken cancellationToken)
@@ -205,7 +244,7 @@ The answers are right:
 
 ### A token without sub
 
-The comparison assumes the token has a `sub`. JwtBearer doesn't require one, and Keycloak leaves it out if a client loses its `basic` scope. `FindFirstValue("sub")` is then `null`, and in C#, `null == null` is `true`, so the comparison matches every task whose assignee has no `keycloak_id`, and every unassigned task. With `basic` removed from `taskboard-cli`, Grace's token had no `sub`, and she completed user 876's task and started an unassigned one, both with `204`.
+The comparison assumes the token has a `sub`. JwtBearer doesn't require one. Keycloak leaves `sub` out if a client loses its `basic` scope. `FindFirstValue("sub")` is then `null`. In C#, `null == null` is `true`, so the comparison matches every task whose assignee has no `keycloak_id`, and every unassigned task. With `basic` removed from `taskboard-cli`, Grace's token had no `sub`. She completed user 876's task and started an unassigned one, both with `204`.
 
 Require the claim in the **default policy**, the one `RequireAuthorization()` without a name uses, in `Program.cs`:
 
@@ -219,7 +258,7 @@ Every endpoint in the `/tasks` group and `/me` now answers `403` to a token with
 
 ### The same check through IAuthorizationService
 
-Microsoft's resource-based authorization pages package this check as a requirement with handlers, called through `IAuthorizationService` once the endpoint has loaded the resource. Their examples use Razor components and MVC controllers; with a minimal API, it looks like this:
+Microsoft's resource-based authorization pages package this check as a requirement with handlers, called through `IAuthorizationService` once the endpoint has loaded the resource. Their examples use Razor components and MVC controllers. With a minimal API, it looks like this:
 
 ```csharp
 public record TaskAssignee(string? KeycloakId);
@@ -284,7 +323,7 @@ What to notice:
 
 The answers match the table above. The difference is where the rule lives: in named classes that several endpoints can share, instead of an `if` in each endpoint.
 
-Both versions answer correctly when requests arrive one at a time. But the check and the change are two separate statements. What if the task changes between them?
+Both versions answer correctly when requests arrive one at a time. But the check and the change are two separate statements. So the task can change after the check passes and before the `UPDATE` applies its change.
 
 ## Checking in the statement that changes the task
 
@@ -297,16 +336,16 @@ Say an editor reassigns task 2 from Grace to user 876 at the moment Grace comple
 | | `POST /tasks/2/complete` … waits |
 | `commit;` | … `204 No Content` |
 
-Task 2 ended up done and assigned to user 876, and the email went to `user876@example.com`. Step by step:
+Task 2 ended up done and assigned to user 876. The email went to `user876@example.com`. Step by step:
 
 1. Grace's `SELECT` reads the last committed version of the row, where she's still the assignee, so the check passes.
 2. Her `UPDATE` reaches the row and waits, because the editor's uncommitted update holds the row's lock.
 3. When the editor commits, PostgreSQL takes the new version of the row and rechecks the `UPDATE`'s `WHERE`. PostgreSQL's documentation describes it: "The search condition of the command (the WHERE clause) is re-evaluated to see if the updated version of the row still matches the search condition."
-4. That `WHERE` is `id = 2 AND status <> 2`. It still matches, so the task is completed, and the email goes to whoever is the assignee now.
+4. That `WHERE` is `id = 2 AND status <> 2`. It still matches, so the task is completed. The email goes to whoever is the assignee now.
 
 The `IAuthorizationService` version did the same: `204`, and the email to user 876. Without `psql` holding the lock, the window is the few milliseconds between the two statements, which makes the race rare, not impossible.
 
-Step 3 also shows the fix. PostgreSQL rechecks the `UPDATE`'s own `WHERE` against the row as it is when the update applies, so put the rule there. It's the same idea as [letting the database do the arithmetic](/dump/blog/transactions-and-concurrent-edits/#let-the-database-do-the-arithmetic) in the transactions article: one statement that both decides and writes. For that, the comparison has to use a column of the task row itself, `assignee_id`, so the endpoint first looks up the caller's own `users.id`:
+Step 3 also shows the fix. PostgreSQL rechecks the `UPDATE`'s own `WHERE` against the row as it is when the update applies, so put the rule there. Putting it there is the same idea as [letting the database do the arithmetic](/dump/blog/transactions-and-concurrent-edits/#let-the-database-do-the-arithmetic) in the transactions article: one statement that both decides and writes. For that, the comparison has to use a column of the task row itself, `assignee_id`. So the endpoint first looks up the caller's own `users.id`:
 
 ```csharp
 var keycloakId = user.FindFirstValue("sub");
@@ -336,15 +375,15 @@ WHERE t.id = @id AND t.status <> 2 AND t.assignee_id = @callerId
 
 and for Ada, an editor, the same statement without the last condition. `isEditor` and `callerId` are C# variables, so EF Core works out `isEditor || (callerId != null && …)` before sending and keeps only the part that depends on the row. `StartTask` gets the same lookup and condition.
 
-The same race now gives Grace `403`. Task 2 stays "To do", assigned to user 876, and no email goes out. When PostgreSQL rechecked the `WHERE` against the reassigned row, `assignee_id = 1002` no longer matched, so the `UPDATE` changed nothing.
+The same race now gives Grace `403`. Task 2 stays "To do", assigned to user 876. No email goes out. When PostgreSQL rechecked the `WHERE` against the reassigned row, `assignee_id = 1002` no longer matched, so the `UPDATE` changed nothing.
 
 ### Why callerId != null
 
-The guard looks redundant, but it isn't. A user who can sign in to Keycloak but has no `users` row gets `callerId == null`. In C#, `t.AssigneeId == callerId` is then true for an unassigned task, and EF Core keeps C#'s meaning in SQL. It doesn't send `assignee_id = NULL`, which [the SQL article](/dump/blog/sql-indexes-and-parameters/#tables-rows-and-the-first-queries) showed is never true. It sends `t.assignee_id IS NULL`. Without the guard, a Keycloak user created without a `users` row started an unassigned task with `204`, and the log showed `WHERE t.id = $2 AND t.status = 0 AND t.assignee_id IS NULL`. There are 99,825 unassigned tasks. With the guard, that user gets `403`.
+The guard looks redundant, but it isn't. A user who can sign in to Keycloak but has no `users` row gets `callerId == null`. In C#, `t.AssigneeId == callerId` is then true for an unassigned task. EF Core keeps C#'s meaning in SQL. It doesn't send `assignee_id = NULL`, which [the SQL article](/dump/blog/sql-indexes-and-parameters/#tables-rows-and-the-first-queries) showed is never true. It sends `t.assignee_id IS NULL`. Without the guard, a Keycloak user created without a `users` row started an unassigned task with `204`. The log showed `WHERE t.id = $2 AND t.status = 0 AND t.assignee_id IS NULL`. There are 99,825 unassigned tasks. With the guard, that user gets `403`.
 
 ### Why not compare through the navigation
 
-Comparing through the navigation property, `t.Assignee!.KeycloakId == keycloakId`, would skip the lookup. But the condition then needs the `users` table, and EF Core with Npgsql can't put that join in the `UPDATE` directly, so it sends:
+Comparing through the navigation property, `t.Assignee!.KeycloakId == keycloakId`, would skip the lookup. But the condition then needs the `users` table. EF Core with Npgsql can't put that join in the `UPDATE` directly, so it sends:
 
 ```sql
 UPDATE tasks AS t0
@@ -358,13 +397,19 @@ FROM (
 WHERE t0.id = s.id
 ```
 
-The check now sits in a subquery that has already run. After the lock is released, PostgreSQL rechecks the outer `WHERE`, `t0.id = s.id`, against the new version of the task row, but the subquery's row `s` is a copy taken before the reassignment. In the race, Grace got `204`, the task was completed under user 876, and `version` stayed at `3`, because `s.version + 1` used the old copy's version. So the rule has to compare a column of the row being updated, and anything else has to be looked up first.
+The check now sits in a subquery that has already run. After the lock is released, PostgreSQL rechecks the outer `WHERE`, `t0.id = s.id`, against the new version of the task row. But the subquery's row `s` is a copy taken before the reassignment. In the race, Grace got `204`, and the task was completed under user 876. The task's `version` stayed at `3`, because `s.version + 1` used the old copy's version. So the rule has to compare a column of the row being updated, and anything else has to be looked up first.
 
 Endpoints that load the whole task anyway have another option. `PUT` saves with the version it loaded, so in the same race, Ada's edit got `412` instead of overwriting the reassignment, as in [the transactions article](/dump/blog/transactions-and-concurrent-edits/#optimistic-concurrency-with-ef-core).
 
 ## Missing, not yours, or already done
 
-When the `UPDATE` changes no row, the endpoint still has to answer, and zero rows can mean three things: the task doesn't exist, it isn't the caller's, or it's already done. One more query tells them apart:
+When the `UPDATE` changes no row, the endpoint still has to answer. Zero rows can mean three things:
+
+- the task doesn't exist
+- the task isn't the caller's
+- the task is already done
+
+One more query tells them apart:
 
 ```csharp
 if (changed == 1)
@@ -393,8 +438,11 @@ return TypedResults.NoContent();
 
 What to notice:
 
-- A missing task gets `404`, a task that isn't the caller's gets `403`, and a done task that the caller may complete gets `204`, as before: completing it again changes nothing and isn't an error.
-- The follow-up query runs after the `UPDATE`, so the task could change between them too. That's harmless: the `UPDATE` already decided whether anything changed, and the follow-up only picks the status code.
+- Each case gets its own answer:
+  - A missing task gets `404`.
+  - A task that isn't the caller's gets `403`.
+  - A done task that the caller may complete gets `204`, as before. Completing it again changes nothing and isn't an error.
+- The follow-up query runs after the `UPDATE`, so the task could change between them too. That's harmless. The `UPDATE` already decided whether anything changed, and the follow-up only picks the status code.
 
 Should Grace get `403` or `404` for Ada's task? RFC 9110, which defines HTTP's status codes, allows either: "An origin server that wishes to "hide" the current existence of a forbidden target resource MAY instead respond with a status code of 404 (Not Found)." On the task board, Grace can `GET /tasks/1` and see that it's Ada's, so `404` would hide nothing. `404` is the right choice when reads are restricted too, so that a `403` doesn't confirm that a task exists.
 
@@ -552,19 +600,28 @@ public class TaskRulesTests(TaskBoardApp app, TestDatabase database) : IClassFix
 
 </details>
 
-The six tests cover the assignee, someone else, an editor, a missing task, a caller whose token has a `sub` but who has no `users` row, and `PUT` without the role. The older `CompleteTaskTests` call `CompleteTask.Handle` directly, so they now pass a signed-in editor:
+The six tests cover:
+
+- the assignee
+- someone else
+- an editor
+- a missing task
+- a caller whose token has a `sub` but who has no `users` row
+- `PUT` without the role
+
+The older `CompleteTaskTests` call `CompleteTask.Handle` directly, so they now pass a signed-in editor:
 
 ```csharp
 readonly ClaimsPrincipal editor = new(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString()), new Claim("roles", "editor")], "Test", "preferred_username", "roles"));
 ```
 
-All 16 tests passed. Without the `callerId != null` guard, exactly one failed: the caller without a row. But the load-then-check version from earlier passed all 16 too. Tests that send one request at a time can't produce the race; that takes two sessions, like the `psql` run above.
+All 16 tests passed. Without the `callerId != null` guard, exactly one failed: the caller without a row. But the load-then-check version from earlier passed all 16 too. Tests that send one request at a time can't produce the race. That takes two sessions, like the `psql` run above.
 
 ## Back to Grace's request
 
-Grace's request got `204` because the API asked who was calling and never asked whose task it was. A role on the endpoint can only say what kind of thing a user may do. Whether Grace may complete task 1 depends on that task's row, and the row can change while her request runs. So the endpoint finds Grace's own `users` row from her token's `sub`, and compares it with the task in the same `UPDATE` that changes the task.
+Grace's request got `204` because the API asked who was calling and never asked whose task it was. A role on the endpoint can only say what kind of thing a user may do. Whether Grace may complete task 1 depends on that task's row. That row can change while her request runs. So the endpoint finds Grace's own `users` row from her token's `sub`, and compares it with the task in the same `UPDATE` that changes the task.
 
-The same request now gets `403`. Task 1 stays "To do", its version doesn't change, and Ada gets no email.
+The same request now gets `403`. Task 1 stays "To do", and its version doesn't change. Ada gets no email.
 
 ## Check your understanding
 
