@@ -10,11 +10,14 @@ export function isGreekArticle(file) {
 function transform(node, translatedSlugs) {
 	if (node.type === 'heading') {
 		const last = node.children.at(-1);
-		const suffix = last?.type === 'text' && /\s+\{#([\w-]+)\}$/.exec(last.value);
+		// Astro's smartypants has already turned each `--` into an em dash by now, so an id such
+		// as `why-callerid--null` arrives as `why-callerid—null` and needs the dashes back.
+		const suffix = last?.type === 'text' && /\s+\{#([\w\u2014-]+)\}$/.exec(last.value);
 		if (suffix) {
 			last.value = last.value.slice(0, suffix.index);
+			const id = suffix[1].replaceAll('\u2014', '--');
 			node.data ??= {};
-			node.data.hProperties = { ...node.data.hProperties, id: suffix[1] };
+			node.data.hProperties = { ...node.data.hProperties, id };
 		}
 	}
 
