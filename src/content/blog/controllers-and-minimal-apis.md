@@ -2,7 +2,7 @@
 title: "Same endpoints, two styles: controllers and minimal APIs in ASP.NET Core"
 description: "Build the task board's endpoints as a controller and as minimal API endpoints, and compare what actually differs: binding defaults, validation, error bodies, dependencies, testing, speed, and what each style is for."
 pubDate: "2026-10-19T15:00:00Z"
-updatedDate: "2026-10-20"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -12,7 +12,13 @@ audience:
   - backend
 ---
 
-There are two copies of the task board's API. They have the same endpoints, talk to the same database, and return the same tasks. A client forgets the `assigneeId` query parameter when listing tasks:
+There are two copies of the task board's API. They:
+
+- have the same endpoints
+- talk to the same database
+- return the same tasks
+
+A client forgets the `assigneeId` query parameter when listing tasks:
 
 ```bash
 curl -i "http://localhost:5101/tasks?dueBefore=2027-01-01"
@@ -28,11 +34,16 @@ Content-Type: application/json; charset=utf-8
 []
 ```
 
-The first copy says the request is wrong, with an empty body. The second says the request is fine and there's nothing to show. Asking each for a task that doesn't exist, `GET /tasks/9999999`, splits them again: the first answers `404` with an empty body, the second answers `404` with a JSON description of the error.
+The first copy says the request is wrong, with an empty body. The second says the request is fine and there's nothing to show. Asking each for a task that doesn't exist, `GET /tasks/9999999`, splits them again. The first answers `404` with an empty body. The second answers `404` with a JSON description of the error.
 
-The first copy is written with minimal API endpoints, the style every example in this series has used. The second is written with a controller, the style many ASP.NET Core codebases use. Which one is broken? To answer, this article builds the same endpoints both ways and compares them where they actually differ.
+The first copy is written with minimal API endpoints, the style every example in this series has used. The second is written with a controller, the style many ASP.NET Core codebases use. To find out whether either one is broken, this article builds the same endpoints both ways and compares them where they actually differ.
 
-You'll need [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/), which showed that a controller's actions become endpoints in the same routing table as `MapGet`, and how filters wrap a handler. [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) covers request scopes, and [the transactions article](/dump/blog/transactions-and-concurrent-edits/) built the ETag and `If-Match` endpoints used here. The testing section assumes you've seen an xUnit test with `[Fact]` and `Assert`.
+You'll need:
+
+- [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline/) for how a controller's actions become endpoints in the same routing table as `MapGet`, and how filters wrap a handler
+- [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) for request scopes
+- [the transactions article](/dump/blog/transactions-and-concurrent-edits/) for the ETag and `If-Match` endpoints used here
+- experience reading an xUnit test with `[Fact]` and `Assert`, for the testing section
 
 ## Contents
 
@@ -52,7 +63,15 @@ You'll need [From bytes to your handler](/dump/blog/aspnet-core-request-pipeline
 
 ## Set up the example
 
-The examples use the .NET 10 SDK (ASP.NET Core 10.0.13), Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3, EFCore.NamingConventions 10.0.1, Npgsql.DependencyInjection 10.0.3, and PostgreSQL 18.6 with the task board's database from the earlier articles, including its `version` column. Both copies run with the `Production` environment, `dotnet run --no-launch-profile`, so the responses are the ones real clients get. Endpoint design and authentication setup are outside this article's scope.
+The examples use:
+
+- the .NET 10 SDK (ASP.NET Core 10.0.13)
+- Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
+- EFCore.NamingConventions 10.0.1
+- Npgsql.DependencyInjection 10.0.3
+- PostgreSQL 18.6 with the task board's database from the earlier articles, including its `version` column
+
+Both copies run with the `Production` environment, `dotnet run --no-launch-profile`, so the responses are the ones real clients get. Endpoint design and authentication setup are outside this article's scope.
 
 There are two projects, `Minimal` and `Controllers`. They share the entity classes and `TaskBoardDb` from the transactions article, plus these records:
 
@@ -89,15 +108,35 @@ public static class ETags
 }
 ```
 
-Each project has five endpoints: a list of a user's open tasks, optionally due before a date; one task with its ETag; creating a task; editing it with `If-Match`; and completing it.
+Each project has five endpoints:
+
+- a list of a user's open tasks, optionally due before a date
+- one task with its ETag
+- creating a task
+- editing a task with `If-Match`
+- completing a task
 
 ## What Microsoft recommends
 
 Microsoft's API documentation for ASP.NET Core 10 states its position directly: "For new projects, we recommend using Minimal APIs as they provide a simplified, high-performance approach for building APIs with minimal code and configuration." The `dotnet new webapi` template follows it, creating minimal API endpoints unless you add `--use-controllers`.
 
-The same page lists its reasons: simpler syntax, better performance, easier testing, and a modern approach. It also lists when to consider controllers: when you need model binding extensibility, advanced validation through `IModelValidator`, application parts or the application model, or OData, adding that "most of these features can be implemented in Minimal APIs with custom solutions, but controllers provide them out of the box." Elsewhere on the page, it says controllers "may be preferred for" large applications with complex business logic and teams familiar with the MVC pattern.
+The same page lists its reasons:
 
-Both styles are supported, and as the pipeline article showed, both produce endpoints in the same routing table, behind the same middleware. The rest of this article checks those reasons against working code.
+- simpler syntax
+- better performance
+- easier testing
+- a modern approach
+
+It also lists when to consider controllers, when you need:
+
+- model binding extensibility
+- advanced validation through `IModelValidator`
+- application parts or the application model
+- OData
+
+The page adds that "most of these features can be implemented in Minimal APIs with custom solutions, but controllers provide them out of the box." Elsewhere on the page, it says controllers "may be preferred for" large applications with complex business logic and teams familiar with the MVC pattern.
+
+Both styles are supported. As the pipeline article showed, both produce endpoints in the same routing table, behind the same middleware. The rest of this article checks those reasons against working code.
 
 ## Routes, and where the code lives
 
@@ -163,13 +202,13 @@ public static class TaskEndpoints
 
 What to notice:
 
-- **The route templates are the same.** `[Route("tasks")]` plus `[HttpGet("{id:int}")]` builds `/tasks/{id:int}`, and so does `MapGroup("/tasks")` plus `MapGet("/{id:int}", …)`. Constraints like `:int` work identically.
-- **The controller gets its routes from attributes;** `Program.cs` only calls `MapControllers()`, which finds every controller. The minimal endpoints are registered by code, `app.MapTaskEndpoints()`.
-- **The handlers are named static methods,** not lambdas. Earlier articles used lambdas to keep examples short; named methods are easier to find and can be called directly from tests.
+- **The route templates are the same.** `[Route("tasks")]` plus `[HttpGet("{id:int}")]` builds `/tasks/{id:int}`. So does `MapGroup("/tasks")` plus `MapGet("/{id:int}", …)`. Constraints like `:int` work identically.
+- **The controller gets its routes from attributes.** `Program.cs` only calls `MapControllers()`, which finds every controller. The minimal endpoints are registered by code, `app.MapTaskEndpoints()`.
+- **The handlers are named static methods,** not lambdas. Earlier articles used lambdas to keep examples short. Named methods are easier to find and can be called directly from tests.
 
-A common belief is that minimal APIs put everything in `Program.cs`. Microsoft's documentation says the opposite: "Minimal APIs don't have to be located in the Program.cs file." `MapTaskEndpoints` is an ordinary extension method in its own file, and `Program.cs` calls it once.
+A common belief is that minimal APIs put everything in `Program.cs`. Microsoft's documentation says the opposite: "Minimal APIs don't have to be located in the Program.cs file." `MapTaskEndpoints` is an ordinary extension method in its own file. `Program.cs` calls it once.
 
-In this example, the two files come out about the same size: `TaskEndpoints.cs` is 106 lines and `TasksController.cs` is 101. Adding the "complete" endpoint meant changing one file in each style; adding a due date to `NewTask` meant changing the record and one handler in each. Where you look for a feature's code differs: a controller by its class name, minimal endpoints by their `Map…` calls. The endpoint list from the pipeline article prints both.
+In this example, the two files come out about the same size: `TaskEndpoints.cs` is 106 lines and `TasksController.cs` is 101. Adding the "complete" endpoint meant changing one file in each style. Adding a due date to `NewTask` meant changing the record and one handler in each. Where you look for a feature's code differs: a controller by its class name, minimal endpoints by their `Map…` calls. The endpoint list from the pipeline article prints both.
 
 <details>
 <summary>The complete <code>TasksController.cs</code></summary>
@@ -396,7 +435,7 @@ public static class TaskEndpoints
 
 ## How dependencies arrive
 
-A controller receives its dependencies through its constructor, `TasksController(TaskBoardDb db)`, and every action in the class shares them. As the dependency injection article explained, ASP.NET Core creates a new controller for every request, so it also resolves every constructor parameter for every request. A minimal handler lists its own dependencies as parameters, `Get(int id, TaskBoardDb db, …)`, and gets only those.
+A controller receives its dependencies through its constructor, `TasksController(TaskBoardDb db)`. Every action in the class shares them. As the dependency injection article explained, ASP.NET Core creates a new controller for every request, so it also resolves every constructor parameter for every request. A minimal handler lists its own dependencies as parameters, `Get(int id, TaskBoardDb db, …)`, and gets only those.
 
 The difference shows when one action needs something the others don't. Give the controller a `ReminderSender` that logs when it's created, used only by a "remind" action:
 
@@ -416,13 +455,13 @@ public class ReminderSender
 public class TasksController(TaskBoardDb db, ReminderSender reminders) : ControllerBase
 ```
 
-A request to the controller's `complete` action, which never touches `reminders`, still logs "ReminderSender created": the controller needed one to be constructed. The minimal `Complete` handler doesn't list it, so it's never created. For a cheap service that doesn't matter; for one that opens a connection or reads configuration when created, it does. A controller action can ask for a dependency for itself alone with `[FromServices]` on a parameter, the same way a minimal handler does.
+A request to the controller's `complete` action, which never touches `reminders`, still logs "ReminderSender created": the controller needed one to be constructed. The minimal `Complete` handler doesn't list it, so it's never created. For a cheap service that doesn't matter. For one that opens a connection or reads configuration when created, it does. A controller action can ask for a dependency for itself alone with `[FromServices]` on a parameter, the same way a minimal handler does.
 
 ## Binding: the same signature, different rules
 
 Both styles fill handler parameters from the request, but not with the same defaults. The opening is the first example.
 
-**A missing `int` in the query string.** Both versions of `List` take `int assigneeId`. Minimal API binding treats a non-nullable parameter as required, so a request without it fails with `400` before the handler runs, empty in `Production`, as the pipeline article showed. MVC model binding fills a missing value with its default instead; its documentation says: "Non-nullable value types are set to `default(T)`. For example, a parameter `int id` is set to 0." So the controller listed the open tasks of user 0, of which there are none, and returned `200 []`. To make the controller reject it, mark the parameter `[BindRequired]`:
+**A missing `int` in the query string.** Both versions of `List` take `int assigneeId`. Minimal API binding treats a non-nullable parameter as required. So a request without it fails with `400` before the handler runs. The response is empty in `Production`, as the pipeline article showed. MVC model binding fills a missing value with its default instead. Its documentation says: "Non-nullable value types are set to `default(T)`. For example, a parameter `int id` is set to 0." So the controller listed the open tasks of user 0, of which there are none. It returned `200 []`. To make the controller reject it, mark the parameter `[BindRequired]`:
 
 ```text
 HTTP/1.1 400 Bad Request
@@ -437,19 +476,19 @@ Content-Type: application/problem+json; charset=utf-8
 System.InvalidOperationException: Body was inferred but the method does not allow inferred body parameters.
 ```
 
-A record parameter defaults to the request body, and `GET` requests don't have one. The controller version starts fine, also treats the record as the body, and answers every request with `415 Unsupported Media Type`. The fixes are `[AsParameters]` on the minimal parameter, which binds the record's properties from the query string, and `[FromQuery]` on the controller's.
+A record parameter defaults to the request body. `GET` requests don't have one. The controller version starts fine. It also treats the record as the body. It answers every request with `415 Unsupported Media Type`. The minimal fix is `[AsParameters]` on the parameter, which binds the record's properties from the query string. The controller fix is `[FromQuery]` on its parameter.
 
-**A missing required `string`.** For `string title` with no value, both reject the request with `400`. The minimal response is empty; the controller's is a JSON body naming the field.
+**A missing required `string`.** For `string title` with no value, both reject the request with `400`. The minimal response is empty. The controller's is a JSON body naming the field.
 
-**A `PUT` with no body at all.** The minimal endpoint answers `400`, the controller `415`.
+**A `PUT` with no body at all.** The minimal endpoint answers `400`. The controller answers `415`.
 
-None of these is wrong. They're different defaults, and moving an endpoint from one style to the other changes them.
+None of these is wrong. They're different defaults. Moving an endpoint from one style to the other changes them.
 
 ## Validation
 
-`NewTask` marks its title `[Required, StringLength(200)]`. These **DataAnnotations** attributes describe rules; something has to check them.
+`NewTask` marks its title `[Required, StringLength(200)]`. These **DataAnnotations** attributes describe rules. Something has to check them.
 
-In a controller, `[ApiController]` checks them automatically before the action runs, and rejects an invalid body with `400` and a problem details body:
+In a controller, `[ApiController]` checks them automatically before the action runs. It rejects an invalid body with `400` and a problem details body:
 
 ```text
 HTTP/1.1 400 Bad Request
@@ -464,7 +503,15 @@ It's sometimes said that minimal APIs can't validate. Since .NET 10 they can, on
 builder.Services.AddValidation();
 ```
 
-That adds a validation step, generated at compile time, to every minimal endpoint, and it checks bodies, query values, headers, route values, and `[AsParameters]` records. It applies only to minimal APIs; the documentation notes "the API isn't supported for MVC or Razor Pages."
+That adds a validation step, generated at compile time, to every minimal endpoint. The step checks:
+
+- bodies
+- query values
+- headers
+- route values
+- `[AsParameters]` records
+
+The validation step applies only to minimal APIs. The documentation notes "the API isn't supported for MVC or Razor Pages."
 
 The response shape differs by default:
 
@@ -485,7 +532,7 @@ and the same request gets `Content-Type: application/problem+json` and the same 
 
 ## Results and error bodies
 
-A controller action returns `ActionResult<TaskDetails>` or `IActionResult`, built with helper methods on `ControllerBase` such as `NotFound()`, `NoContent()`, `Problem(…)`, and `CreatedAtAction(…)`. A minimal handler returns `IResult` values from `TypedResults`, and its return type can list every possible result: `Results<Ok<TaskDetails>, NotFound>`. The compiler then rejects a `return` of anything else. Those types also describe the endpoint's responses to tools that read endpoint metadata.
+A controller action returns `ActionResult<TaskDetails>` or `IActionResult`, built with helper methods on `ControllerBase` such as `NotFound()`, `NoContent()`, `Problem(…)`, and `CreatedAtAction(…)`. A minimal handler returns `IResult` values from `TypedResults`. Its return type can list every possible result: `Results<Ok<TaskDetails>, NotFound>`. The compiler then rejects a `return` of anything else. Those types also describe the endpoint's responses to tools that read endpoint metadata.
 
 The second half of the opening comes from here. `[ApiController]` turns every error status code a controller returns into a problem details body, which is why its `404` had JSON. A minimal endpoint sends exactly what the result says: `TypedResults.NotFound()` is a `404` with no body. To give minimal endpoints problem details bodies for error status codes, add `AddProblemDetails()` and a status code pages middleware:
 
@@ -554,13 +601,19 @@ var tasks = app.MapGroup("/secure/tasks")
 tasks.MapGet("/{id:int}", (int id) => new TaskFilter(id, null));
 ```
 
-Both answer `401 Unauthorized` without a signed-in user, and `200` with `Cache-Control: no-store` with one. Setting up how users sign in is outside this article; `AddAuthentication` and `AddAuthorization` were configured the same way for both.
+Both answer `401 Unauthorized` without a signed-in user, and `200` with `Cache-Control: no-store` with one. Setting up how users sign in is outside this article. `AddAuthentication` and `AddAuthorization` were configured the same way for both.
 
-Controllers have more filter kinds than this: resource, exception, and result filters run at different points around an action. Endpoint filters have one kind, which wraps the handler.
+Controllers have more filter kinds than this. These run at different points around an action:
+
+- resource filters
+- exception filters
+- result filters
+
+Endpoint filters have one kind, which wraps the handler.
 
 ## Testing
 
-**Integration tests**, which start the whole app in memory with `WebApplicationFactory<Program>` from the `Microsoft.AspNetCore.Mvc.Testing` package and send it HTTP requests, don't care which style the endpoints use:
+**Integration tests** start the whole app in memory with `WebApplicationFactory<Program>` from the `Microsoft.AspNetCore.Mvc.Testing` package and send it HTTP requests. They don't care which style the endpoints use:
 
 ```csharp
 public class TaskApiTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
@@ -600,7 +653,7 @@ var controller = new TasksController(db);
 var result = await controller.Get(41, CancellationToken.None);
 ```
 
-fails with `System.NullReferenceException`, at `Response.Headers.ETag`. Inside an action, `Response` comes from the controller's `ControllerContext`, which ASP.NET Core sets when it runs the action and a test has to set itself:
+fails with `System.NullReferenceException`, at `Response.Headers.ETag`. Inside an action, `Response` comes from the controller's `ControllerContext`. ASP.NET Core sets `ControllerContext` when it runs the action. A test has to set it itself:
 
 ```csharp
 var controller = new TasksController(db)
@@ -613,7 +666,11 @@ With that, it passes. That's the concrete content of "easier testing": not less 
 
 ## Speed, startup, memory, and Native AOT
 
-Two beliefs pull in opposite directions here: that controllers are slow, and that switching to minimal APIs makes an API much faster. These numbers come from Release builds on one laptop, with the server limited to four processor cores, a C# load generator on eight others, and PostgreSQL on the same machine, measured over ten-second windows after a warm-up:
+Two beliefs pull in opposite directions here: that controllers are slow, and that switching to minimal APIs makes an API much faster. These numbers come from Release builds on one laptop, measured over ten-second windows after a warm-up:
+
+- the server limited to four processor cores
+- a C# load generator on eight others
+- PostgreSQL on the same machine
 
 | Measurement | Minimal | Controllers |
 |---|---|---|
@@ -623,9 +680,9 @@ Two beliefs pull in opposite directions here: that controllers are slow, and tha
 | Time until ready to serve | 185 to 257 ms | 195 to 284 ms |
 | Memory after the first request | about 119 MB | about 122 MB |
 
-The framework difference is real: an endpoint that does almost nothing serves about 25% more requests per second with minimal APIs. Once each request reads from the database through EF Core, the gap shrinks to 10 to 15% at full load and disappears into the noise at light load, because most of each request's time is spent in EF Core and PostgreSQL. A different machine, or a database on another host, will give different numbers; the shape, a small framework cost next to the cost of the work, is what carries over.
+The framework difference is real: an endpoint that does almost nothing serves about 25% more requests per second with minimal APIs. Once each request reads from the database through EF Core, the gap shrinks to 10 to 15% at full load. At light load, it disappears into the noise. That's because most of each request's time is spent in EF Core and PostgreSQL. A different machine, or a database on another host, will give different numbers. The shape is what carries over: a small framework cost next to the cost of the work.
 
-**Native AOT** publishing compiles an app to native code ahead of time, for faster startup and less memory. Microsoft's support table lists minimal APIs as partially supported and MVC as not supported. That's literal: a controller app published with `PublishAot` builds, with 91 warnings, and then logs "No action descriptors found" and answers `404` to every controller route. The minimal API AOT template publishes an 11 MB executable. The task board couldn't use it either way, though: EF Core describes its own Native AOT support as "highly experimental" and "not yet suited for production use."
+**Native AOT** publishing compiles an app to native code ahead of time, for faster startup and less memory. Microsoft's support table lists minimal APIs as partially supported and MVC as not supported. That's literal. A controller app published with `PublishAot` builds, with 91 warnings. Then it logs "No action descriptors found" and answers `404` to every controller route. The minimal API AOT template publishes an 11 MB executable. The task board couldn't use it either way, though: EF Core describes its own Native AOT support as "highly experimental" and "not yet suited for production use."
 
 ## Both styles in one app
 
@@ -638,7 +695,13 @@ app.MapControllers();
 app.MapTaskEndpoints();
 ```
 
-Controllers and minimal endpoints then share the routing table, the middleware, and the services. The one thing to avoid is two endpoints with the same method and route, one in each style: routing can't choose. In a small test app that mapped `GET /mvc/search-ok` both as a controller action and with `MapGet`, the request failed with
+Controllers and minimal endpoints then share:
+
+- the routing table
+- the middleware
+- the services
+
+The one thing to avoid is two endpoints with the same method and route, one in each style: routing can't choose. In a small test app that mapped `GET /mvc/search-ok` both as a controller action and with `MapGet`, the request failed with
 
 ```text
 Microsoft.AspNetCore.Routing.Matching.AmbiguousMatchException: The request matched multiple endpoints. Matches:
@@ -647,7 +710,13 @@ HTTP: GET /mvc/search-ok
 GotchaController.SearchOk (Gotchas)
 ```
 
-Moving one endpoint from a controller to a minimal handler is a matter of deleting the action and adding a `Map…` call, then rechecking the three places this article found differences: required values, error bodies, and validation registration. Integration tests that only speak HTTP, like the one above, keep working unchanged and tell you whether anything a client sees has moved.
+Moving one endpoint from a controller to a minimal handler is a matter of deleting the action and adding a `Map…` call. Then recheck the three places this article found differences:
+
+- required values
+- error bodies
+- validation registration
+
+Integration tests that only speak HTTP, like the one above, keep working unchanged and tell you whether anything a client sees has moved.
 
 ## When each fits
 
@@ -661,18 +730,23 @@ Moving one endpoint from a controller to a minimal handler is a matter of deleti
 **Controllers fit:**
 
 - Apps that need features only MVC provides out of the box:
-  - custom model binders through `IModelBinder` or `IModelBinderProvider`; minimal APIs offer `TryParse`, `BindAsync`, and `IBindableFromHttpContext` instead
+  - custom model binders through `IModelBinder` or `IModelBinderProvider`. Minimal APIs offer these instead:
+    - `TryParse`
+    - `BindAsync`
+    - `IBindableFromHttpContext`
   - validation through `IModelValidator`
   - application parts and application model conventions
   - OData
-  - content negotiation with output formatters: with XML formatters registered, a controller answered `Accept: application/xml` with XML, while a minimal endpoint answered the same request with JSON
+  - content negotiation with output formatters. With XML formatters registered, a controller answered `Accept: application/xml` with XML. A minimal endpoint answered the same request with JSON.
   - choosing between actions by request content type with `[Consumes]`
-  - resource, exception, and result filters
+  - resource filters
+  - exception filters
+  - result filters
 - Existing controller codebases, and teams that know MVC well, which Microsoft's own page lists.
 
 ## Back to the two answers
 
-Neither copy of the API was broken. The minimal version treated a missing `int` as an error because minimal API binding makes non-nullable parameters required; the controller version bound it to `0` because MVC model binding fills missing values with defaults. The minimal `404` was empty because a minimal endpoint sends exactly the result it returns; the controller's `404` had JSON because `[ApiController]` adds problem details to error responses. Both are documented defaults, and both can be changed: `[BindRequired]` on the controller, `AddProblemDetails()` and `UseStatusCodePages()` for minimal endpoints.
+Neither copy of the API was broken. The minimal version treated a missing `int` as an error because minimal API binding makes non-nullable parameters required. The controller version bound it to `0` because MVC model binding fills missing values with defaults. The minimal `404` was empty because a minimal endpoint sends exactly the result it returns. The controller's `404` had JSON because `[ApiController]` adds problem details to error responses. Both are documented defaults. Both can be changed: `[BindRequired]` on the controller, `AddProblemDetails()` and `UseStatusCodePages()` for minimal endpoints.
 
 What matters is knowing where the defaults differ, especially when an app uses both styles or moves endpoints between them:
 
