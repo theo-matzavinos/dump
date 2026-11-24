@@ -2,7 +2,7 @@
 title: "Why the same LINQ filter can read a million rows: what EF Core sends to PostgreSQL, and when to write SQL yourself"
 description: "Read the SQL EF Core sends, learn where a LINQ filter actually runs, what change tracking and SaveChanges do, how to avoid N+1 queries, and when FromSql, ExecuteUpdate, or Dapper is the better tool."
 pubDate: "2026-10-19T13:00:00Z"
-updatedDate: "2026-10-21"
+updatedDate: "2026-11-24"
 tags:
   - ef-core
   - dotnet
@@ -21,16 +21,31 @@ static IEnumerable<TaskItem> OpenTasksOf(IEnumerable<TaskItem> tasks, int userId
 }
 ```
 
-The endpoint still returns the same 20 tasks. But it now takes two to three seconds instead of a few milliseconds, allocates about 970 MB of memory, and creates a million task objects to find those 20. The log shows the query EF Core sent:
+The endpoint still returns the same 20 tasks. But it now:
+
+- takes two to three seconds instead of a few milliseconds
+- allocates about 970 MB of memory
+- creates a million task objects to find those 20
+
+The log shows the query EF Core sent:
 
 ```sql
 SELECT t.id, t.assignee_id, t.created_at, t.done, t.due_on, t.title
 FROM tasks AS t
 ```
 
-There's no `WHERE`. The C# still says `Where(t => t.AssigneeId == userId && !t.Done)`, so where did the filter go? Answering that takes knowing what EF Core actually does with your LINQ, and that's what this article is about: how EF Core maps your classes to tables, how to read the SQL it sends, what it remembers about the objects it gives you, and when writing the SQL yourself is the better choice.
+There's no `WHERE`. The C# still says `Where(t => t.AssigneeId == userId && !t.Done)`. But the helper's parameter type, `IEnumerable<TaskItem>`, makes that `Where` filter objects in memory. EF Core never sees the filter. Spotting that takes knowing what EF Core actually does with your LINQ. This article covers:
 
-You'll need C# lambdas and LINQ methods such as `Where`, `OrderBy`, and `Select`. You'll also need [the SQL article](/dump/blog/sql-indexes-and-parameters/) for tables, indexes, `explain analyze`, parameters, and SQL injection; [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) for scoped services; and [Waiting without blocking](/dump/blog/aspnet-core-async-and-the-thread-pool/) for `await`, cancellation tokens, and why one unit of work runs one operation at a time.
+- how EF Core maps your classes to tables
+- how to read the SQL it sends
+- what it remembers about the objects it gives you
+- when writing the SQL yourself is the better choice
+
+You'll need C# lambdas and LINQ methods such as `Where`, `OrderBy`, and `Select`. You'll also need:
+
+- [the SQL article](/dump/blog/sql-indexes-and-parameters/) for tables, indexes, `explain analyze`, parameters, and SQL injection
+- [Who creates your services](/dump/blog/aspnet-core-dependency-injection/) for scoped services
+- [Waiting without blocking](/dump/blog/aspnet-core-async-and-the-thread-pool/) for `await`, cancellation tokens, and why one unit of work runs one operation at a time
 
 ## Contents
 
@@ -50,7 +65,22 @@ You'll need C# lambdas and LINQ methods such as `Where`, `OrderBy`, and `Select`
 
 ## Set up the example
 
-The examples use the .NET 10 SDK, the Npgsql EF Core provider 10.0.3 (which brings EF Core 10.0.4), EFCore.NamingConventions 10.0.1, Dapper 2.1.89, and PostgreSQL 18.6 with the SQL article's database: its `seed.sql` plus the index `create index on tasks (assignee_id, due_on);`. The numbers come from one laptop with the database on the same machine, so every query's round trip is far cheaper than it would be over a network. Memory figures and some timings come from running the same queries in a small console program built in Release mode. Transactions, concurrency, schema changes, and migrations are outside this article's scope.
+The examples use:
+
+- the .NET 10 SDK
+- the Npgsql EF Core provider 10.0.3 (which brings EF Core 10.0.4)
+- EFCore.NamingConventions 10.0.1
+- Dapper 2.1.89
+- PostgreSQL 18.6 with the SQL article's database: its `seed.sql` plus the index `create index on tasks (assignee_id, due_on);`
+
+The numbers come from one laptop with the database on the same machine, so every query's round trip is far cheaper than it would be over a network. Memory figures and some timings come from running the same queries in a small console program built in Release mode.
+
+These are outside this article's scope:
+
+- transactions
+- concurrency
+- schema changes
+- migrations
 
 Create the API and add the packages:
 
@@ -94,7 +124,7 @@ public class TaskItem
 What to notice:
 
 - `TaskItem` is now a class with settable properties instead of the earlier articles' record, because EF Core changes these objects after creating them.
-- `Assignee` and `Tasks` are **navigation properties**: they point at related entities instead of holding a column's value. EF Core sees that `AssigneeId` sits next to `Assignee` and treats it as the foreign key, and it treats `Id` as the primary key. These are its **conventions**: rules it applies unless you configure something else.
+- `Assignee` and `Tasks` are **navigation properties**: they point at related entities instead of holding a column's value. EF Core sees that `AssigneeId` sits next to `Assignee` and treats it as the foreign key. EF Core also treats `Id` as the primary key. These are its **conventions**: rules it applies unless you configure something else.
 - The nullable types match the table: `assignee_id` and `due_on` allow null, so their properties are `int?` and `DateOnly?`.
 
 A **`DbContext`** is the object you query through and save through. Each **`DbSet<T>`** property on it stands for one table:
@@ -132,7 +162,7 @@ SELECT t."Id", t."AssigneeId", t."CreatedAt", t."Done", t."DueOn", t."Title"
 FROM "Tasks" AS t
 ```
 
-EF Core took the names from your C#: the `DbSet` property for the table, the property names for the columns. It also put them in double quotes, because PostgreSQL turns unquoted names into lowercase, and quoting keeps the capital letters. But the tables were created as `tasks` and `assignee_id`. You could name each one explicitly:
+EF Core took the names from your C#: the `DbSet` property for the table, the property names for the columns. EF Core also put them in double quotes, because PostgreSQL turns unquoted names into lowercase. Quoting keeps the capital letters. But the tables were created as `tasks` and `assignee_id`. You could name each one explicitly:
 
 ```csharp
 modelBuilder.Entity<TaskItem>().Property(t => t.AssigneeId).HasColumnName("assignee_id");
@@ -169,7 +199,7 @@ app.MapGet("/users/{userId:int}/open-tasks", async (int userId, TaskBoardDb db, 
 });
 ```
 
-You don't need to turn anything on to see its SQL. The `web` template's `appsettings.json` logs at the `Information` level, and EF Core logs every command at that level under the category `Microsoft.EntityFrameworkCore.Database.Command`:
+You don't need to turn anything on to see its SQL. The `web` template's `appsettings.json` logs at the `Information` level. EF Core logs every command at that level under the category `Microsoft.EntityFrameworkCore.Database.Command`:
 
 ```text
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
@@ -183,9 +213,13 @@ info: Microsoft.EntityFrameworkCore.Database.Command[20101]
 
 What to notice:
 
-- **The SQL matches the LINQ** step by step: `Where` became `WHERE`, `OrderBy` became `ORDER BY`, `Take(20)` became `LIMIT`, and `Select` asked for only three columns.
+- **The SQL matches the LINQ** step by step:
+  - `Where` became `WHERE`.
+  - `OrderBy` became `ORDER BY`.
+  - `Take(20)` became `LIMIT`.
+  - `Select` asked for only three columns.
 - **`userId` became a parameter, `@userId`.** EF Core turns variables into parameters. A constant written directly in the lambda, such as `t.AssigneeId == 7`, appears in the SQL as the literal `7` instead.
-- **The values show as `'?'`.** EF Core hides parameter values by default, because they can contain personal data. Adding `.EnableSensitiveDataLogging()` to the options shows `@userId='7'`; use it only in `Development`.
+- **The values show as `'?'`.** EF Core hides parameter values by default, because they can contain personal data. Adding `.EnableSensitiveDataLogging()` to the options shows `@userId='7'`. Use it only in `Development`.
 - **`Executed DbCommand (2ms)`** is the time until PostgreSQL started returning rows, not the time to read all of them. The opening's million-row read logged 16 ms and took seconds.
 
 Right below it, Npgsql logs the same command the way PostgreSQL receives it, with `$1` and `$2` instead of names. That's the parameter mechanism from the SQL article. Once you've seen it, set `"Npgsql": "Warning"` under `Logging:LogLevel` in `appsettings.json` so each query isn't logged twice. The rest of the article shows only the SQL from these log entries.
@@ -196,18 +230,24 @@ To see a query's SQL without running it, call `ToQueryString()` on it.
 
 `db.Tasks` is an `IQueryable<TaskItem>`. Calling `Where` on it picks the method `Queryable.Where`, which takes an `Expression<Func<TaskItem, bool>>`. For a parameter of that type, the C# compiler doesn't compile your lambda into code. It builds a data structure describing it, called an **expression tree**: "compare property `AssigneeId` with variable `userId`, and check that `Done` is false". EF Core reads that structure and translates it to SQL.
 
-`IEnumerable<TaskItem>` has its own `Where`, `Enumerable.Where`, which takes a plain `Func<TaskItem, bool>`. There, the compiler compiles the lambda into ordinary code, and `Where` runs it on each object, one at a time, in memory.
+`IEnumerable<TaskItem>` has its own `Where`, `Enumerable.Where`, which takes a plain `Func<TaskItem, bool>`. There, the compiler compiles the lambda into ordinary code. `Where` runs that code on each object, one at a time, in memory.
 
 The lambda looks identical in both cases. The type of the variable you call `Where` on decides which one you get. Nothing is sent to the database until you **enumerate** the query, by calling something like `ToListAsync`, `FirstAsync`, or `CountAsync`, or looping over it.
 
-That explains the opening. The helper's parameter is `IEnumerable<TaskItem>`, so inside it `tasks.Where(...)` is `Enumerable.Where`. Passing `db.Tasks` in is allowed, because every `IQueryable` is also an `IEnumerable`, but EF Core never sees the filter. When `ToList()` finally enumerates, EF Core is asked for every task, sends a `SELECT` with no `WHERE`, and creates a million objects for `Enumerable.Where` to check:
+That explains the opening. The helper's parameter is `IEnumerable<TaskItem>`, so inside it `tasks.Where(...)` is `Enumerable.Where`. Passing `db.Tasks` in is allowed, because every `IQueryable` is also an `IEnumerable`. But EF Core never sees the filter. When `ToList()` finally enumerates:
+
+1. EF Core is asked for every task.
+2. EF Core sends a `SELECT` with no `WHERE`.
+3. EF Core creates a million objects for `Enumerable.Where` to check.
+
+Here's how the two parameter types compare:
 
 | The helper takes | SQL sent | Endpoint time | Allocated | Entities tracked |
 |---|---|---|---|---|
 | `IEnumerable<TaskItem>` | no `WHERE`, every column, every row | 1.8 to 3 s | about 970 MB | 1,000,000 |
 | `IQueryable<TaskItem>` | `WHERE`, `ORDER BY`, `LIMIT`, three columns | 2 to 23 ms | 141 KB | 0 |
 
-The fix is the parameter type, and it lets the endpoint stay asynchronous too:
+The fix is the parameter type. The new type also lets the endpoint stay asynchronous:
 
 ```csharp
 static IQueryable<TaskItem> OpenTasksOf(IQueryable<TaskItem> tasks, int userId)
@@ -216,7 +256,7 @@ static IQueryable<TaskItem> OpenTasksOf(IQueryable<TaskItem> tasks, int userId)
 }
 ```
 
-A related belief is that `ToList()` or `ToListAsync()` is harmless as long as it comes at the end. It is, but "the end" means the end of everything you want the database to do. `ToListAsync` runs the query, so every operator after it works on a `List<TaskItem>` in memory. Here's the same open-tasks query with `ToListAsync` in three places.
+A related belief is that `ToList()` or `ToListAsync()` is harmless as long as it comes at the end. It is. But "the end" means the end of everything you want the database to do. `ToListAsync` runs the query, so every operator after it works on a `List<TaskItem>` in memory. Here's the same open-tasks query with `ToListAsync` in three places.
 
 **First,** with everything else applied to the list:
 
@@ -235,7 +275,11 @@ SELECT t.id, t.assignee_id, t.created_at, t.done, t.due_on, t.title
 FROM tasks AS t
 ```
 
-This is the opening's mistake in a different form: every row, every column, and a million tracked entities, taking 3.2 to 3.8 seconds.
+This is the opening's mistake in a different form, taking 3.2 to 3.8 seconds:
+
+- every row
+- every column
+- a million tracked entities
 
 **In the middle,** after the filter but before the sorting and paging:
 
@@ -256,7 +300,9 @@ FROM tasks AS t
 WHERE t.assignee_id = @userId AND NOT (t.done)
 ```
 
-The `WHERE` made it into the SQL, but `ORDER BY` and `LIMIT` didn't. PostgreSQL returns all 160 of user 7's open tasks, with every column, EF Core creates and tracks 160 entities, and C# sorts them to keep 20. For user 7 that's still fast, about 5 ms, but the work grows with every task a user has, where the paged query's doesn't.
+The `WHERE` made it into the SQL, but `ORDER BY` and `LIMIT` didn't. So PostgreSQL returns all 160 of user 7's open tasks, with every column, and EF Core creates and tracks 160 entities from them. C# sorts the list to keep 20.
+
+For user 7 that's still fast, about 5 ms. But the work grows with every task a user has, where the paged query's doesn't.
 
 **Last,** after every operator the database can do:
 
@@ -277,7 +323,20 @@ ORDER BY t.due_on
 LIMIT @p
 ```
 
-Everything is in the SQL: PostgreSQL uses the index, stops after 20 rows, and sends three columns, and EF Core tracks nothing because of the projection. So put `ToListAsync` after the last `Where`, `OrderBy`, `Take`, and `Select`, and check the log: anything missing from the SQL happened in memory.
+Everything is in the SQL. PostgreSQL:
+
+- uses the index
+- stops after 20 rows
+- sends three columns
+
+EF Core tracks nothing because of the projection. So put `ToListAsync` after the last operation you want the database to do. In this query, that's after all of these:
+
+- `Where`
+- `OrderBy`
+- `Take`
+- `Select`
+
+And check the log: anything missing from the SQL happened in memory.
 
 ### What EF Core can't translate
 
@@ -311,13 +370,13 @@ In the final `Select`, the same method works:
 .Select(t => new { t.Title, Due = Labels.DueLabel(t.DueOn) })
 ```
 
-EF Core sends `SELECT t.title, t.due_on …` and calls `DueLabel` in memory on each row it reads. Running C# on the results is called **client evaluation**, and EF Core allows it only in that last projection, where it can't change which rows come back. Sort by the method's result afterwards, and you get the same exception again.
+EF Core sends `SELECT t.title, t.due_on …` and calls `DueLabel` in memory on each row it reads. Running C# on the results is called **client evaluation**. EF Core allows it only in that last projection, where it can't change which rows come back. Sort by the method's result afterwards, and you get the same exception again.
 
-**Engine note:** `t.Title.Contains(term)` becomes `title LIKE @term_contains`, and `LIKE` is case-sensitive in PostgreSQL. Searching for "audit" with `Contains` found 0 tasks; `EF.Functions.ILike(t.Title, $"%{term}%")` found all 20 "Audit" tasks. SQL Server and MySQL usually use case-insensitive collations by default, so the same LINQ can give different results there.
+**Engine note:** `t.Title.Contains(term)` becomes `title LIKE @term_contains`. `LIKE` is case-sensitive in PostgreSQL. Searching for "audit" with `Contains` found 0 tasks. `EF.Functions.ILike(t.Title, $"%{term}%")` found all 20 "Audit" tasks. SQL Server and MySQL usually use case-insensitive collations by default, so the same LINQ can give different results there.
 
 ## Change tracking and what SaveChanges sends
 
-When a query returns entities, EF Core doesn't just hand them over. It keeps a record of each one: a copy of its values as loaded, and a **state** such as `Unchanged`, `Modified`, `Added`, or `Deleted`. That's **change tracking**. When you call `SaveChanges`, EF Core compares each tracked entity with its copy, a step called **`DetectChanges`**, and sends SQL for the differences.
+When a query returns entities, EF Core doesn't just hand them over. It keeps a record of each one: a copy of its values as loaded, and a **state** such as `Unchanged`, `Modified`, `Added`, or `Deleted`. That's **change tracking**. When you call `SaveChanges`, EF Core compares each tracked entity with its copy, a step called **`DetectChanges`**. It sends SQL for the differences it finds.
 
 Change one title and look at what the context knows:
 
@@ -346,9 +405,9 @@ UPDATE tasks SET title = @p0
 WHERE id = @p1;
 ```
 
-It returns `1`, the number of rows written, and the entity's state goes back to `Unchanged`. Assign the same title again and call `SaveChangesAsync()` once more, and nothing is sent at all: it returns `0`, because the value didn't change.
+`SaveChangesAsync()` returns `1`, the number of rows written. The entity's state goes back to `Unchanged`. Assign the same title again and call `SaveChangesAsync()` once more, and nothing is sent at all. This time it returns `0`, because the value didn't change.
 
-Before adding rows, tell EF Core about the table's column defaults. Without that, EF Core assumes it should send every mapped column, so an insert includes `created_at` with the C# default of `CreatedAt`, `0001-01-01`. The table's `default now()` never applies, and Npgsql stores that minimum date as PostgreSQL's `-infinity`. Add this to `TaskBoardDb`:
+Before adding rows, tell EF Core about the table's column defaults. Without that, EF Core assumes it should send every mapped column, so an insert includes `created_at` with the C# default of `CreatedAt`, `0001-01-01`. The table's `default now()` never applies. Npgsql stores that minimum date as PostgreSQL's `-infinity`. Add this to `TaskBoardDb`:
 
 ```csharp
 protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -359,7 +418,11 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 
 When you map a table that already exists, tell EF Core about every column the database fills in.
 
-Several changes travel together. Change one task's due date and another's title, and add a new task:
+Several changes travel together. Make three changes before saving:
+
+- Change one task's due date.
+- Change another task's title.
+- Add a new task:
 
 ```csharp
 var added = new TaskItem { Title = "Learn change tracking", AssigneeId = 7 };
@@ -377,11 +440,17 @@ VALUES (@p4, @p5, @p6, @p7)
 RETURNING id, created_at;
 ```
 
-All three statements go to PostgreSQL in one round trip. The `INSERT` leaves out `created_at` so the table's default applies, and `RETURNING id, created_at` sends back the values PostgreSQL generated, so `added.Id` is `0` before saving and `1000001` after. Because this save sends several statements, EF Core wraps them in a transaction and logs "Began transaction" and "Committed transaction" around them: either all three are written or none is. A save that sends a single statement doesn't start one.
+All three statements go to PostgreSQL in one round trip. The `INSERT` leaves out `created_at` so the table's default applies. `RETURNING id, created_at` sends back the values PostgreSQL generated, so `added.Id` is `0` before saving and `1000001` after. Because this save sends several statements, EF Core wraps them in a transaction. EF Core logs "Began transaction" and "Committed transaction" around them: either all three are written or none is. A save that sends a single statement doesn't start one.
 
 ## One instance per row
 
-Within one context, each row gets exactly one object. Load task 44, change its title without saving, and load it again:
+Within one context, each row gets exactly one object. Try it in three steps:
+
+1. Load task 44.
+2. Change its title without saving.
+3. Load it again.
+
+In code:
 
 ```csharp
 var first = await db.Tasks.SingleAsync(t => t.Id == 44);
@@ -389,9 +458,13 @@ first.Title = "Changed in memory";
 var second = await db.Tasks.SingleAsync(t => t.Id == 44);
 ```
 
-The second query really runs; the log shows the same `SELECT` twice. But `second` is the same object as `first`, and its title is still "Changed in memory". When a query returns a row the context already tracks, EF Core gives you the tracked object and doesn't overwrite it with the database's values. This is called the **identity map**.
+The second query really runs. The log shows the same `SELECT` twice. But `second` is the same object as `first`. Its title is still "Changed in memory". When a query returns a row the context already tracks, EF Core gives you the tracked object and doesn't overwrite it with the database's values. This is called the **identity map**.
 
-`await db.Tasks.FindAsync(44)` goes one step further: it looks in the identity map first, finds task 44, and returns it without sending any query.
+`await db.Tasks.FindAsync(44)` goes one step further:
+
+1. It looks in the identity map first.
+2. It finds task 44 there.
+3. It returns that object without sending any query.
 
 Because each request gets its own context, each request starts with an empty identity map.
 
@@ -405,7 +478,7 @@ It's tempting to dismiss `AsNoTracking()` as a micro-optimization. Here's what t
 | `.AsNoTracking()` | 58 to 64 ms | 37 MB | 0 |
 | `.Select(t => new OpenTask(…))` | 54 to 63 ms | 35 MB | 0 |
 
-Times varied between runs on this machine, and the first run of the tracking query took much longer; the allocations stayed the same. Tracking keeps a copy of every row and an entry for every object, and that's most of the cost.
+Times varied between runs on this machine. The first run of the tracking query took much longer. The allocations stayed the same. Tracking keeps a copy of every row and an entry for every object. That's most of the cost.
 
 `AsNoTracking` gives that up, and with it the things tracking provides. Two no-tracking queries for the same row return two separate objects. And a change to a no-tracking entity goes nowhere:
 
@@ -415,9 +488,9 @@ task.Title = "This change is ignored";
 var saved = await db.SaveChangesAsync();
 ```
 
-`saved` is `0`, and `db.Entry(task).State` is `Detached`: the context doesn't know the object exists.
+`saved` is `0`. `db.Entry(task).State` is `Detached`: the context doesn't know the object exists.
 
-A **projection**, a `Select` into a type that isn't an entity, never tracks anything, and it also asks only for the columns you name. That's why the open-tasks endpoint's `Select` sent `SELECT t.id, t.title, t.due_on`. It's the same query as in the SQL article, so it gets the same plan:
+A **projection**, a `Select` into a type that isn't an entity, never tracks anything. A projection also asks only for the columns you name. That's why the open-tasks endpoint's `Select` sent `SELECT t.id, t.title, t.due_on`. It's the same query as in the SQL article, so it gets the same plan:
 
 ```text
  Limit
@@ -430,9 +503,9 @@ Whether an index helps depends only on the SQL that reaches PostgreSQL, not on w
 
 ## One context per request, one operation at a time
 
-EF Core's API documentation describes the class this way: "DbContext is a combination of the Unit Of Work and Repository patterns." Its configuration guide adds that "a DbContext instance is designed to be used for a single unit-of-work." A **unit of work** gathers the changes one piece of work makes and saves them together, the role `TaskChanges` played in the [dependency injection article](/dump/blog/aspnet-core-dependency-injection/), and in a web API, one piece of work is usually one request.
+EF Core's API documentation describes the class this way: "DbContext is a combination of the Unit Of Work and Repository patterns." Its configuration guide adds that "a DbContext instance is designed to be used for a single unit-of-work." A **unit of work** gathers the changes one piece of work makes and saves them together. That's the role `TaskChanges` played in the [dependency injection article](/dump/blog/aspnet-core-dependency-injection/). In a web API, one piece of work is usually one request.
 
-A common idea is to make the context a singleton, to avoid creating one per request. Register it that way, `AddDbContext<TaskBoardDb>(…, ServiceLifetime.Singleton)`, and two things happen. Every request now shares one identity map, so it keeps growing: three requests in a row reported 2, 3, and then 4 tracked entities. And requests that arrive together collide. Sending 200 requests, 50 at a time:
+A common idea is to make the context a singleton, to avoid creating one per request. Register it that way, `AddDbContext<TaskBoardDb>(…, ServiceLifetime.Singleton)`, and two things happen. Every request now shares one identity map, so the map keeps growing. Three requests in a row reported 2, 3, and then 4 tracked entities. And requests that arrive together collide. Sending 200 requests, 50 at a time:
 
 | Context lifetime | Succeeded | Failed with `500` |
 |---|---|---|
@@ -531,7 +604,7 @@ LEFT JOIN users AS u ON t0.assignee_id = u.id
 ORDER BY t0.id
 ```
 
-`t.Assignee!.Name` would throw in ordinary C# for an unassigned task. Here it never runs as C#: it becomes `u.name` in a `LEFT JOIN`, and unassigned tasks simply get a null name.
+`t.Assignee!.Name` would throw in ordinary C# for an unassigned task. Here it never runs as C#. It becomes `u.name` in a `LEFT JOIN`. Unassigned tasks simply get a null name.
 
 | Approach | Queries | Time, warm, database on the same machine |
 |---|---|---|
@@ -539,7 +612,7 @@ ORDER BY t0.id
 | `Include` | 1 | 6 to 10 ms |
 | Projection | 1 | 6 to 7 ms |
 
-On this machine a round trip costs a fraction of a millisecond. Over a network, where it's typically a millisecond or more, the loop's 47 extra queries add 47 round trips, and the difference grows with every row.
+On this machine a round trip costs a fraction of a millisecond. Over a network, where it's typically a millisecond or more, the loop's 47 extra queries add 47 round trips. The difference grows with every row.
 
 Including a collection, such as a user's tasks with `Include(u => u.Tasks)`, uses the same kind of join, so the user's columns repeat on every one of their task rows. When that gets expensive, `AsSplitQuery()` makes EF Core send one query per table instead.
 
@@ -568,17 +641,17 @@ What to notice:
 
 - **`{term}` became the parameter `@p0`.** `FromSql` takes an interpolated string, a `$"…"` string, and turns each value inside braces into a database parameter, not into text.
 - **EF Core wrapped your SQL as a subquery** so it could add the `ORDER BY` and `LIMIT` from LINQ.
-- **Your SQL has to return every column the entity maps,** with the mapped names, and the results are tracked like any other query.
+- **Your SQL has to return every column the entity maps,** with the mapped names. The results are tracked like any other query.
 
-Many developers assume an interpolated string in SQL must be injectable. With `FromSql` it isn't: the `union` attack from the SQL article, sent as the term, comes back as zero rows, because the whole text is one parameter value.
+Many developers assume an interpolated string in SQL must be injectable. With `FromSql` it isn't. The `union` attack from the SQL article, sent as the term, comes back as zero rows, because the whole text is one parameter value.
 
-`FromSqlRaw` takes a plain string, and if you build that string by concatenation, it's injectable exactly as the SQL article showed:
+`FromSqlRaw` takes a plain string. If you build that string by concatenation, it's injectable exactly as the SQL article showed:
 
 ```csharp
 db.Tasks.FromSqlRaw("select * from tasks where title ilike '%" + term + "%'")
 ```
 
-The same attack, adjusted to return every column the entity needs, comes back with user emails where task titles should be. The compiler warns about this line with **EF1003**: "Method 'FromSqlRaw' inserts concatenated strings directly into the SQL, without any protection against SQL injection." But the warning only catches concatenation written right there in the call. Build the string in a variable first, and there's no warning, so treat the analyzer as a safety net, not a guarantee. If you need `FromSqlRaw`, pass values as arguments: `FromSqlRaw("… {0} …", term)` sends `term` as a parameter.
+The same attack, adjusted to return every column the entity needs, comes back with user emails where task titles should be. The compiler warns about this line with **EF1003**: "Method 'FromSqlRaw' inserts concatenated strings directly into the SQL, without any protection against SQL injection." But the warning only catches concatenation written right there in the call. Build the string in a variable first, and there's no warning. So treat the analyzer as a safety net, not a guarantee. If you need `FromSqlRaw`, pass values as arguments: `FromSqlRaw("… {0} …", term)` sends `term` as a parameter.
 
 ### Results that aren't entities
 
@@ -603,7 +676,13 @@ Two things here aren't obvious:
 
 ## Bulk changes: ExecuteUpdate and ExecuteDelete
 
-Marking all of one user's open tasks as done through change tracking means loading every one of them, changing each, and saving. **`ExecuteUpdate`** sends one statement instead:
+Marking all of one user's open tasks as done through change tracking takes three steps:
+
+1. Load every one of them.
+2. Change each one.
+3. Save.
+
+**`ExecuteUpdate`** sends one statement instead:
 
 ```csharp
 var changed = await db.Tasks
@@ -617,7 +696,7 @@ SET done = @p
 WHERE t.assignee_id = @userId AND NOT (t.done)
 ```
 
-It changed 178 rows without loading any of them, and it runs immediately, not at `SaveChanges`. **`ExecuteDelete`** does the same for deleting:
+It changed 178 rows without loading any of them. `ExecuteUpdate` runs immediately, not at `SaveChanges`. **`ExecuteDelete`** does the same for deleting:
 
 ```csharp
 var cutoff = new DateOnly(2026, 2, 1);
@@ -637,11 +716,11 @@ A natural assumption is that `ExecuteUpdate` also updates the entities you've al
 tracked instance Done: False, queried again: False, same instance: True, AsNoTracking: True
 ```
 
-The database says `true`, as the no-tracking query shows. But the tracked object still says `false`, and querying again returned that same stale object, because of the identity map. If anything later saves that entity, it can write the old values back. Avoid mixing bulk statements and tracked entities in one context, or call `db.ChangeTracker.Clear()` before loading again.
+The database says `true`, as the no-tracking query shows. But the tracked object still says `false`. Querying again returned that same stale object, because of the identity map. If anything later saves that entity, it can write the old values back. Avoid mixing bulk statements and tracked entities in one context, or call `db.ChangeTracker.Clear()` before loading again.
 
 ## Dapper next to EF Core
 
-**Dapper** is a small library of extension methods on a database connection. You write all the SQL, and Dapper maps each row to an object by matching column names to property names. Here's the open-tasks query with it, using the same data source that EF Core uses:
+**Dapper** is a small library of extension methods on a database connection. You write all the SQL. Dapper maps each row to an object by matching column names to property names. Here's the open-tasks query with it, using the same data source that EF Core uses:
 
 ```csharp
 app.MapGet("/users/{userId:int}/open-tasks-dapper", async (int userId, NpgsqlDataSource dataSource, CancellationToken cancellationToken) =>
@@ -661,22 +740,22 @@ app.MapGet("/users/{userId:int}/open-tasks-dapper", async (int userId, NpgsqlDat
 
 What to notice:
 
-- **`new { userId }`** supplies the parameters: each property of the anonymous object fills the `@` placeholder with the same name, and Npgsql sends it as `$1`.
+- **`new { userId }`** supplies the parameters: each property of the anonymous object fills the `@` placeholder with the same name. Npgsql sends it as `$1`.
 - **`CommandDefinition`** is how the cancellation token gets to the query. The simpler `QueryAsync<T>(sql, parameters)` overload has no token parameter.
 - **`due_on as DueOn`** is there because Dapper matches names exactly, apart from letter case. Without the alias, `due_on` doesn't match `DueOn`. A class with settable properties silently gets `null` for every due date. A record fails instead: "A parameterless default constructor or one matching signature (System.Int32 id, System.String title, System.DateOnly due_on) is required for OpenTask materialization". Setting `DefaultTypeMap.MatchNamesWithUnderscores = true` once at startup also makes `due_on` match `DueOn`.
 
 Each tool fits a different job:
 
-- **LINQ with projections** for most reads, and **tracked entities** for changing a few rows. The mapping is in one place, and the compiler checks the property names.
+- **LINQ with projections** for most reads, and **tracked entities** for changing a few rows. The mapping is in one place. The compiler checks the property names.
 - **`FromSql` and `SqlQuery`** when you need exact SQL but want to stay in the context.
 - **`ExecuteUpdate` and `ExecuteDelete`** for changes to many rows at once.
-- **Dapper** when the SQL itself is the point: hand-tuned queries, or ones LINQ can't express well. You give up change tracking, and names are only checked when the query runs.
+- **Dapper** when the SQL itself is the point: hand-tuned queries, or ones LINQ can't express well. You give up change tracking. Names are only checked when the query runs.
 
-**MySQL:** the popular community provider, Pomelo, has no release for EF Core 10 at the time of writing; its latest is 9.0.0. Oracle's `MySql.EntityFrameworkCore` provider has 10.0 releases.
+**MySQL:** the popular community provider, Pomelo, has no release for EF Core 10 at the time of writing. Its latest is 9.0.0. Oracle's `MySql.EntityFrameworkCore` provider has 10.0 releases.
 
 ## Back to the missing WHERE
 
-The helper's parameter type, `IEnumerable<TaskItem>`, made `tasks.Where` mean `Enumerable.Where`, compiled C# that filters objects in memory. EF Core never received the filter. When `ToList()` enumerated the query, EF Core was asked for every task, sent a `SELECT` with no `WHERE`, and built and tracked a million objects so that C# could keep 20 of them. The log showed exactly that. Changing the parameter to `IQueryable<TaskItem>` put the filter back into the SQL, and with it the index.
+The helper's parameter type, `IEnumerable<TaskItem>`, made `tasks.Where` mean `Enumerable.Where`, compiled C# that filters objects in memory. EF Core never received the filter. When `ToList()` enumerated the query, EF Core was asked for every task and sent a `SELECT` with no `WHERE`. EF Core built and tracked a million objects so that C# could keep 20 of them. The log showed exactly that. Changing the parameter to `IQueryable<TaskItem>` put the filter back into the SQL, and with it the index.
 
 The habits that prevent this, and the other surprises in this article:
 
