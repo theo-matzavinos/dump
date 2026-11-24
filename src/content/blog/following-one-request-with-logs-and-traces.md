@@ -2,6 +2,7 @@
 title: "Which of these lines are Ada's? Following one request with logs and traces in ASP.NET Core"
 description: "Why two requests' log entries end up mixed together with nothing tying them to a request, how the trace ID ASP.NET Core gives every request picks one request's lines out of the log and reaches the services it calls, and how OpenTelemetry and Jaeger turn that request into a timeline that shows where its time went."
 pubDate: "2026-10-21T10:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -10,14 +11,14 @@ audience:
   - backend
 ---
 
-The mail service the task board sends its completion emails through is down, and it answers every request with `503 Service Unavailable`. At the same moment, Ada completes task 1 and Grace completes task 2:
+The mail service the task board sends its completion emails through is down. It answers every request with `503 Service Unavailable`. At the same moment, Ada completes task 1 and Grace completes task 2:
 
 ```text
 ada    POST /tasks/1/complete    500 Internal Server Error    10.1 s
 grace  POST /tasks/2/complete    500 Internal Server Error    10.9 s
 ```
 
-Both tasks are done in the database, and no email went out. In those 11 seconds the task board wrote 48 log entries, the two requests' entries mixed together. A slice of them:
+Both tasks are done in the database. No email went out. In those 11 seconds the task board wrote 48 log entries. The two requests' entries are mixed together. A slice of them:
 
 ```text
 info: System.Net.Http.HttpClient.IMailSender.ClientHandler[101]
@@ -34,9 +35,22 @@ fail: Microsoft.AspNetCore.Server.Kestrel[13]
       System.Net.Http.HttpRequestException: Response status code does not indicate success: 503 (Service Unavailable).
 ```
 
-None of the entries names a task, a user, or the request it belongs to. Ada asks what happened to her completion. Which of these lines are hers, and where did her 10 seconds go?
+None of the entries names:
 
-You'll need [the idempotency keys article](/dump/blog/idempotency-keys-and-repeated-requests/) for the mail service and the resilience handler that retries its requests, [the configuration article](/dump/blog/configuration-and-secrets/) for `appsettings.json` and environment variables such as `Mail__ApiKey`, [the HTTP article](/dump/blog/http-from-tcp-to-fetch/) for headers, and [the Docker article](/dump/blog/docker-behind-the-scenes/) for running a container. `jq`, a command-line tool that filters JSON, appears in two commands.
+- a task
+- a user
+- the request it belongs to
+
+Ada asks what happened to her completion. Answering her takes two things this log doesn't show yet: which of these lines are hers, and where her 10 seconds went.
+
+You'll need:
+
+- [the idempotency keys article](/dump/blog/idempotency-keys-and-repeated-requests/) for the mail service and the resilience handler that retries its requests
+- [the configuration article](/dump/blog/configuration-and-secrets/) for `appsettings.json` and environment variables such as `Mail__ApiKey`
+- [the HTTP article](/dump/blog/http-from-tcp-to-fetch/) for headers
+- [the Docker article](/dump/blog/docker-behind-the-scenes/) for running a container
+
+`jq`, a command-line tool that filters JSON, appears in two commands.
 
 ## Contents
 
@@ -51,7 +65,17 @@ You'll need [the idempotency keys article](/dump/blog/idempotency-keys-and-repea
 
 ## Set up the example
 
-The examples use the .NET 10 SDK (ASP.NET Core 10.0.13), EF Core 10.0.4, Npgsql 10.0.3, the OpenTelemetry packages listed later, PostgreSQL 18.6, Keycloak 26.8.1, and Jaeger 2.22.0, with the API in the `Production` environment.
+The examples use:
+
+- the .NET 10 SDK (ASP.NET Core 10.0.13)
+- EF Core 10.0.4
+- Npgsql 10.0.3
+- the OpenTelemetry packages listed later
+- PostgreSQL 18.6
+- Keycloak 26.8.1
+- Jaeger 2.22.0
+
+The API runs in the `Production` environment.
 
 The code starts from the task board at the end of [the configuration article](/dump/blog/configuration-and-secrets/). [The layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) and [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/) compare its layout and endpoint style with the alternatives. The API runs with the mail service's key in an environment variable:
 
@@ -59,21 +83,36 @@ The code starts from the task board at the end of [the configuration article](/d
 Mail__ApiKey=mail-local-only Auth__RequireHttpsMetadata=false dotnet run --project TaskBoard
 ```
 
-The stand-in mail service answers `503` to every request, and it prints the `traceparent` header of each request it receives, which matters later. With a token for each from Keycloak, as in [the token article](/dump/blog/what-an-api-must-check-in-a-token/), Ada and Grace complete their tasks at the same moment:
+The stand-in mail service answers `503` to every request. It also prints the `traceparent` header of each request it receives, which matters later. With a token for each from Keycloak, as in [the token article](/dump/blog/what-an-api-must-check-in-a-token/), Ada and Grace complete their tasks at the same moment:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $ADA" http://localhost:5000/tasks/1/complete &
 curl -s -X POST -H "Authorization: Bearer $GRACE" http://localhost:5000/tasks/2/complete
 ```
 
-Metrics, products that store and search logs, an OpenTelemetry Collector, running Jaeger with storage that survives a restart, tracing code in the browser, your own spans, sampling strategies, and Kubernetes are outside this article's scope.
+These are outside this article's scope:
+
+- metrics
+- products that store and search logs
+- an OpenTelemetry Collector
+- running Jaeger with storage that survives a restart
+- tracing code in the browser
+- your own spans
+- sampling strategies
+- Kubernetes
 
 ## What the log shows today
 
 Each entry starts with a line like `warn: Polly[3]`:
 
-- The **level** says how serious the entry is: `info` for normal events, `warn` for something unexpected that the app handled, `fail` for an error.
-- The **category** names the logger that wrote it, usually after the class or library: `Microsoft.EntityFrameworkCore.Database.Command` for EF Core's SQL, `System.Net.Http.HttpClient.IMailSender.ClientHandler` for the mail client's requests, `Polly` for the resilience handler.
+- The **level** says how serious the entry is:
+  - `info` for normal events
+  - `warn` for something unexpected that the app handled
+  - `fail` for an error
+- The **category** names the logger that wrote it, usually after the class or library:
+  - `Microsoft.EntityFrameworkCore.Database.Command` for EF Core's SQL
+  - `System.Net.Http.HttpClient.IMailSender.ClientHandler` for the mail client's requests
+  - `Polly` for the resilience handler
 - The number in brackets is the event ID, which identifies the kind of message within the category.
 
 The message follows on the next lines. `appsettings.json` decides which entries are written at all:
@@ -95,15 +134,21 @@ The 48 entries for the two completions were:
 - 12 for SQL. EF Core and Npgsql each log every statement, so each of the 3 statements per completion appears twice per request. EF Core shows parameter values as `'?'`, as [EF Core behind the scenes](/dump/blog/ef-core-behind-the-scenes/) explains.
 - 20 from the mail client: the start and end of each email, and a sent line and a received line for each of the 8 attempts.
 - 14 from Polly: an `Execution attempt` entry for each attempt, and an `OnRetry` entry before each retry.
-- 2 errors from Kestrel, the web server inside ASP.NET Core, one for each `500`, with the stack trace.
+- 2 errors from Kestrel, the web server inside ASP.NET Core, one for each `500`. Each has the stack trace.
 
-The retries are all there, but nothing ties an attempt to a request. The two `Received HTTP response headers` entries in the opening report almost the same time, 79.6727 ms and 79.6736 ms, and either could be Ada's. The Kestrel errors name a connection ID and a request ID, but each of those appeared exactly once in the log, in the error itself. And an entry spans several lines, so searching the file for a word returns pieces of entries.
+The retries are all there. But nothing ties an attempt to a request. The two `Received HTTP response headers` entries in the opening report almost the same time, 79.6727 ms and 79.6736 ms. Either could be Ada's. The Kestrel errors name a connection ID and a request ID. But each of those appeared exactly once in the log, in the error itself. And an entry spans several lines, so searching the file for a word returns pieces of entries.
 
-How do you tell which request wrote a line?
+So the retry lines don't say which request wrote them. Nothing links them to the error or to Ada.
 
 ## One request's lines
 
-ASP.NET Core already knows. While it handles a request, it keeps a few values that the logging system attaches to every entry written during that request. Each set of such values is a **scope**. For each request, ASP.NET Core opens three: one with `SpanId`, `TraceId`, and `ParentId`, one with `ConnectionId`, and one with `RequestPath` and `RequestId`. The console only prints them when `IncludeScopes` is on.
+ASP.NET Core already knows. While it handles a request, it keeps a few values that the logging system attaches to every entry written during that request. Each set of such values is a **scope**. For each request, ASP.NET Core opens three:
+
+- one with `SpanId`, `TraceId`, and `ParentId`
+- one with `ConnectionId`
+- one with `RequestPath` and `RequestId`
+
+The console only prints scopes when `IncludeScopes` is on.
 
 Turned on for the default console format, with `Logging__Console__FormatterName=simple` and `Logging__Console__FormatterOptions__IncludeScopes=true`, each entry got one more line:
 
@@ -130,7 +175,7 @@ The JSON console format writes each entry as one line. In `appsettings.json`, ne
 
 What to notice:
 
-- `IncludeScopes` goes under `FormatterOptions`, and `FormatterOptions` only applies when `FormatterName` is set. Both of the other combinations printed no scopes: `FormatterOptions` without a `FormatterName`, and `"Console": { "IncludeScopes": true }`, the form in Microsoft's ASP.NET Core logging page, together with `FormatterName` `json`.
+- `IncludeScopes` goes under `FormatterOptions`. `FormatterOptions` only applies when `FormatterName` is set. Both of the other combinations printed no scopes: `FormatterOptions` without a `FormatterName`, and `"Console": { "IncludeScopes": true }`, the form in Microsoft's ASP.NET Core logging page, together with `FormatterName` `json`.
 - Without `TimestampFormat` the entries have no timestamp at all. Without `UseUtcTimestamp` the time is the server's local time.
 
 One of the entries from Ada's request, a Polly entry, formatted here across lines:
@@ -152,15 +197,22 @@ One of the entries from Ada's request, a Polly entry, formatted here across line
 }
 ```
 
-The last scope comes from the mail client, which opens one of its own around each request it sends. `BeginScope` lets your own code do the same, attaching a value to every entry written inside it.
+The last scope comes from the mail client, which opens one of its own around each request it sends. `BeginScope` lets your own code do the same: attach a value to every entry written inside it.
 
-With one entry per line, any entry with `/tasks/1/complete` in it shows Ada's trace ID, and `grep 8450ab70f988307f280430dce4b12a3f` returned exactly 24 entries: the 6 for her three SQL statements, the 10 from the mail client, the 7 from Polly, and the Kestrel error. Grace's 24 had the other trace ID.
+With one entry per line, any entry with `/tasks/1/complete` in it shows Ada's trace ID. `grep 8450ab70f988307f280430dce4b12a3f` returned exactly 24 entries:
 
-Those lines show Ada's retries and her error. But nothing in them says that her task changed before the email failed, or that she was the one completing it. How do you add facts of your own?
+- the 6 for her three SQL statements
+- the 10 from the mail client
+- the 7 from Polly
+- the Kestrel error
+
+Grace's 24 had the other trace ID.
+
+Those lines show Ada's retries and her error. But nothing in them says that her task changed before the email failed, or that she was the one completing it. The completion endpoint can write an entry of its own that records who completed which task, and when. The email's failure is already in separate entries, and the trace ID ties them to that new entry.
 
 ## Your own log lines
 
-The completion endpoint writes its own entry once the task is done. Code gets a logger from dependency injection: usually an `ILogger<T>`, whose category is the name of `T`. `CompleteTask` is a static class, though, and `ILogger<CompleteTask>` doesn't compile (`CS0718: static types cannot be used as type arguments`). So `Handle` takes an `ILoggerFactory` and creates a logger with the category `CompleteTask`:
+The completion endpoint writes its own entry once the task is done. Code gets a logger from dependency injection: usually an `ILogger<T>`, whose category is the name of `T`. `CompleteTask` is a static class, though. `ILogger<CompleteTask>` doesn't compile (`CS0718: static types cannot be used as type arguments`). So `Handle` takes an `ILoggerFactory` and creates a logger with the category `CompleteTask`:
 
 ```csharp
 public static async Task<Results<NoContent, NotFound, ForbidHttpResult>> Handle(int id, ClaimsPrincipal user, TaskBoardDb db, TimeProvider clock, IMailSender mailSender, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
@@ -176,14 +228,14 @@ public static async Task<Results<NoContent, NotFound, ForbidHttpResult>> Handle(
 }
 ```
 
-The first argument is a **message template**, not a finished message. Each `{Name}` is a placeholder, and the arguments after the template fill the placeholders in order. The entry for Ada's completion:
+The first argument is a **message template**, not a finished message. Each `{Name}` is a placeholder. The arguments after the template fill the placeholders in order. The entry for Ada's completion:
 
 ```json
 "Message": "Task 1 completed by user 1001",
 "State": { "TaskId": 1, "UserId": 1001, "{OriginalFormat}": "Task {TaskId} completed by user {UserId}" }
 ```
 
-The message reads the same as before, and `State` also keeps each value as a field of its own. Written with string interpolation instead, as `LogInformation($"Task {id} completed by user {callerId}")`, the message was identical, but `State` held only the finished text:
+The message reads the same as before. `State` also keeps each value as a field of its own. Written with string interpolation instead, as `LogInformation($"Task {id} completed by user {callerId}")`, the message was identical. But `State` held only the finished text:
 
 ```json
 "State": { "{OriginalFormat}": "Task 1 completed by user 1001" }
@@ -198,24 +250,31 @@ jq -r 'select(.State.TaskId == 1) | .Scopes[0].TraceId' taskboard.log
 grep 08c0ec21f2a975f7c131ac764949b61b taskboard.log
 ```
 
-The first printed one trace ID, and the second returned 25 entries: the earlier 24 and the new one, written right after the `UPDATE`.
+The first command printed one trace ID. The second returned 25 entries: the earlier 24 and the new one, written right after the `UPDATE`.
 
-The entry names the user by the task board's numeric ID, not by email address. Logs are copied, kept, and read by more people than the database, so what you add to them should identify things without carrying personal data or secrets. Searching the whole log for this run found no part of Ada's token, no mail key, no email address, and no password. As [the configuration article](/dump/blog/configuration-and-secrets/#the-key-in-production) found, the libraries already leave those out; your own entries have to do the same.
+The entry names the user by the task board's numeric ID, not by email address. Logs are copied, kept, and read by more people than the database, so what you add to them should identify things without carrying personal data or secrets. Searching the whole log for this run found none of these:
+
+- any part of Ada's token
+- a mail key
+- an email address
+- a password
+
+As [the configuration article](/dump/blog/configuration-and-secrets/#the-key-in-production) found, the libraries already leave those out. Your own entries have to do the same.
 
 The tests that call `CompleteTask.Handle` directly now pass `NullLoggerFactory.Instance`, a factory whose loggers discard everything, as the new argument. All 17 tests passed.
 
-So far the trace ID only groups lines in the task board's own log. Where does it come from, and does the mail service see it?
+So far you've used the trace ID to group lines in the task board's own log. The same ID also reaches the mail service, in a header the mail client adds.
 
 ## Where the trace ID comes from
 
-.NET represents a unit of work with an `Activity`, from `System.Diagnostics`. When a request arrives, ASP.NET Core starts one for it, and while the request runs, that `Activity` is the current one. An `Activity` has two IDs:
+.NET represents a unit of work with an `Activity`, from `System.Diagnostics`. When a request arrives, ASP.NET Core starts one for it. While the request runs, that `Activity` is the current one. An `Activity` has two IDs:
 
 - A **trace ID**, shared by all the work one request causes. If no caller sent one, a new random one is created.
 - A **span ID**, a 16-digit hexadecimal ID for this one unit of work. **Span** is the industry name for a unit of work with a start and an end.
 
-The logging system copies the current `Activity`'s IDs into the first scope, which is where `TraceId` and `SpanId` in each entry came from. `ParentId` is the span ID of the work that caused this one, taken from a caller's `traceparent` header, described next; all zeros means the request arrived without one.
+The logging system copies the current `Activity`'s IDs into the first scope, which is where `TraceId` and `SpanId` in each entry came from. `ParentId` is the span ID of the work that caused this one, taken from a caller's `traceparent` header, described next. All zeros means the request arrived without one.
 
-When the mail client sends a request while an `Activity` is current, it starts a child `Activity` for that request, with the same trace ID and a new span ID, and adds a header to the request. The W3C Trace Context standard defines it: "The traceparent HTTP header field identifies the incoming request in a tracing system. It has four fields: version, trace-id, parent-id, trace-flags". `parent-id` is the span ID of the request being sent. In .NET 10 this W3C format is the default.
+When the mail client sends a request while an `Activity` is current, it starts a child `Activity` for that request. The child has the same trace ID and a new span ID. The mail client also adds a header to the request. The W3C Trace Context standard defines that header: "The traceparent HTTP header field identifies the incoming request in a tracing system. It has four fields: version, trace-id, parent-id, trace-flags". `parent-id` is the span ID of the request being sent. In .NET 10 this W3C format is the default.
 
 The stand-in mail service printed the header of every request it received. Ada's four attempts, trimmed to the header:
 
@@ -228,17 +287,21 @@ The stand-in mail service printed the header of every request it received. Ada's
 
 What to notice:
 
-- The second field is Ada's trace ID, the one `jq` found in the task board's log. Nothing in the task board's code sends it; the mail client does that on its own.
+- The second field is Ada's trace ID, the one `jq` found in the task board's log. Nothing in the task board's code sends it. The mail client does that on its own.
 - The third field differs per attempt, because each retry is a new request with its own span.
-- The last field, the flags, says whether the trace is being recorded. `00` means it isn't: nothing in the task board keeps spans yet.
+- The last field, the flags, says whether the trace is being recorded. `00` means it isn't. Nothing in the task board keeps spans yet.
 
-The stand-in prints the header because it's a stand-in. A real mail service is run by someone else, and whether it records the header is up to them.
+The stand-in prints the header because it's a stand-in. A real mail service is run by someone else. Whether it records the header is up to them.
 
-The timestamps in the log show when each line was written, but working out from 25 timestamps where 10 seconds went is arithmetic. How do you see the request as a timeline?
+The timestamps in the log show when each line was written. But working out from 25 timestamps where 10 seconds went is arithmetic. A recorded trace shows where a request's time went as a timeline instead.
 
 ## The request as a timeline
 
-**OpenTelemetry** is an open standard, with a library for each language, for collecting traces and other telemetry from an app and sending it to a tool that shows it. Its .NET library listens to the `Activity` objects .NET already creates, records each one as a span with its start time, duration, and details, and sends the finished spans out over OTLP, OpenTelemetry's protocol.
+**OpenTelemetry** is an open standard, with a library for each language, for collecting traces and other telemetry from an app and sending it to a tool that shows it. Its .NET library:
+
+- listens to the `Activity` objects .NET already creates
+- records each one as a span with its start time, duration, and details
+- sends the finished spans out over OTLP, OpenTelemetry's protocol
 
 Five packages:
 
@@ -265,10 +328,15 @@ builder.Services.AddOpenTelemetry()
 What to notice:
 
 - `AddService("taskboard")` names the app in the traces. Without it, Jaeger listed the task board as `unknown_service:dotnet`.
-- The three `Add…` lines choose what becomes spans: each request the task board receives, each request its `HttpClient`s send, and each statement Npgsql runs. OpenTelemetry also has a package for EF Core, but it's still in beta, and Npgsql's spans already carry the SQL.
-- `AddOtlpExporter()` sends the spans to `localhost:4317` by default. It's inside `WithTracing`, so it sends traces only. The shorter `UseOtlpExporter()` sends logs and metrics too, and Jaeger refuses logs. That failure printed nothing in the app's log: it showed up only in OpenTelemetry's own diagnostics file, as `unknown service opentelemetry.proto.collector.logs.v1.LogsService`.
+- The three `Add…` lines choose what becomes spans:
+  - each request the task board receives
+  - each request its `HttpClient`s send
+  - each statement Npgsql runs
 
-**Jaeger** is an open-source tool that receives traces and shows them. Its getting-started page runs it with one command, here with the ports for its web page and OTLP only, open to this machine alone:
+  OpenTelemetry also has a package for EF Core. It's still in beta. Npgsql's spans already carry the SQL.
+- `AddOtlpExporter()` sends the spans to `localhost:4317` by default. It's inside `WithTracing`, so it sends traces only. The shorter `UseOtlpExporter()` sends logs and metrics too. Jaeger refuses logs. That failure printed nothing in the app's log. It showed up only in OpenTelemetry's own diagnostics file, as `unknown service opentelemetry.proto.collector.logs.v1.LogsService`.
+
+**Jaeger** is an open-source tool that receives traces and shows them. Its getting-started page runs it with one command. Here the command publishes only the ports for its web page and OTLP, open to this machine alone:
 
 ```bash
 docker run --rm --name jaeger \
@@ -276,9 +344,9 @@ docker run --rm --name jaeger \
   cr.jaegertracing.io/jaegertracing/jaeger:2.22.0
 ```
 
-It keeps traces in memory, so they're gone when the container stops. Its page is at `http://localhost:16686`. If you'd rather see logs and traces in one place, Microsoft's Aspire dashboard also runs in a container and receives logs as well as traces over OTLP.
+Jaeger keeps traces in memory, so they're gone when the container stops. Its page is at `http://localhost:16686`. If you'd rather see logs and traces in one place, Microsoft's Aspire dashboard also runs in a container and receives logs as well as traces over OTLP.
 
-After the same two completions, Jaeger showed Ada's request as one trace of nine spans. Jaeger draws each span as a bar on a time axis; the same trace as text, with each span's start counted from the start of the request:
+After the same two completions, Jaeger showed Ada's request as one trace of nine spans. Jaeger draws each span as a bar on a time axis. Here's the same trace as text, with each span's start counted from the start of the request:
 
 ```text
    start   duration  span
@@ -295,13 +363,13 @@ After the same two completions, Jaeger showed Ada's request as one trace of nine
 
 What to notice:
 
-- The top span is the request the task board received. Every other span is a child of it, and all of them share Ada's trace ID.
-- The database work took less than 10 ms in total, and the task changed at 107 ms.
+- The top span is the request the task board received. Every other span is a child of it. All of them share Ada's trace ID.
+- The database work took less than 10 ms in total. The task changed at 107 ms.
 - Each mail attempt is its own `POST` span. The resilience handler makes no spans of its own, so the retries show up as four sibling requests.
-- The gaps between the attempts are the handler's waits: 1.7, 2.3, and 4.6 seconds, about 8.7 of the 8.9 seconds. The handler adds randomness to its waits, so each run takes a different time; this one took 8.9 seconds and the opening's took 10.1.
+- The gaps between the attempts are the handler's waits: 1.7, 2.3, and 4.6 seconds. Together they're about 8.7 of the 8.9 seconds. The handler adds randomness to its waits, so each run takes a different time. This run took 8.9 seconds, and the opening's took 10.1.
 - Npgsql names every statement's span `postgresql`. The SQL is in the span's `db.query.text` detail, with `@` parameter names and no values.
 
-The stand-in now received `traceparent` headers ending in `-01`, recorded, and each one's parent ID was the span ID of the matching `POST` span in Jaeger.
+The stand-in now received `traceparent` headers ending in `-01`, which means recorded. Each one's parent ID was the span ID of the matching `POST` span in Jaeger.
 
 The default **sampler**, the part that decides which traces to record, records every request unless the caller's `traceparent` says the trace isn't recorded. Busy services record only a share, which is outside this article.
 
@@ -328,11 +396,20 @@ The same facts as one wide event, written by hand from that log and the trace, s
 
 What to notice:
 
-- The 25 entries are what the code wrote as it went, and only the trace ID groups them. The wide event comes already grouped, with each fact as a field. So "which users' completions failed today because of the mail service" becomes a filter over one kind of entry instead of grouping 25.
-- Something has to collect those facts during the request and write the line at the end, and ASP.NET Core doesn't do that. The nearest thing it records on its own is the trace's top span: route, status, duration, and error, but not the user, the task, or the mail attempts.
+- The 25 entries are what the code wrote as it went. Only the trace ID groups them. The wide event comes already grouped, with each fact as a field. So "which users' completions failed today because of the mail service" becomes a filter over one kind of entry instead of grouping 25.
+- Something has to collect those facts during the request and write the line at the end. ASP.NET Core doesn't do that. The nearest thing it records on its own is the trace's top span. That span has:
+  - the route
+  - the status
+  - the duration
+  - the error
+
+  The top span doesn't have:
+  - the user
+  - the task
+  - the mail attempts
 - Querying many requests by those fields needs a store built for it, which is outside this article.
 
-The trace answers where Ada's time went, if you have her trace ID. But Ada's browser only got a `500` with an empty body. How does she give you the ID?
+The trace answers where Ada's time went, if you have her trace ID. But Ada's browser only got a `500` with an empty body. Nothing in it gives her an ID to pass on.
 
 ## Giving the trace ID to the client
 
@@ -353,19 +430,25 @@ Content-Type: application/problem+json
 
 What to notice:
 
-- `traceId` is the current `Activity`'s ID, in the same format as `traceparent`. The middle part is the trace ID, and the part after it is the span ID of the request's top span.
+- `traceId` is the current `Activity`'s ID, in the same format as `traceparent`. The middle part is the trace ID. The part after it is the span ID of the request's top span.
 - The response says nothing else about the error: no exception message and no stack trace.
 - The error entry in the log now comes from `Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware` instead of Kestrel, with the same trace ID.
 
-A page can show the ID next to its error message, so Ada can pass it on. Its middle part, pasted into Jaeger's "Lookup by Trace ID" box, or opened as `http://localhost:16686/trace/0bbcfa6dfa38aebd596adac87f881cf4`, it shows her request's trace, and `grep` with it returned her 25 log entries.
+A page can show the ID next to its error message, so Ada can pass it on. Pasted into Jaeger's "Lookup by Trace ID" box, or opened as `http://localhost:16686/trace/0bbcfa6dfa38aebd596adac87f881cf4`, the ID's middle part shows her request's trace. `grep` with it returned her 25 log entries.
 
-The browser could also start the trace itself, sending a `traceparent` with its own requests, so that the task board's spans join a trace that begins at Ada's click. That takes OpenTelemetry's JavaScript library, whose documentation says "Client instrumentation for the browser is experimental and mostly unspecified." `traceparent` also isn't one of the headers a page may send to another origin without asking, so the API's CORS policy has to allow it. The task board's `Authorization` header already makes the browser ask first, as [the HTTP article](/dump/blog/http-from-tcp-to-fetch/#cors-with-preflight) explains, so that's one more name in the list of allowed headers. And the task board accepts `traceparent` from any caller. A request sent with a made-up header was recorded under the made-up trace ID, with the made-up parent; with the flags set to `-00`, Jaeger recorded nothing for it, while its log entries still carried the made-up ID.
+The browser could also start the trace itself, by sending a `traceparent` with its own requests. Then the task board's spans would join a trace that begins at Ada's click. That takes OpenTelemetry's JavaScript library, whose documentation says "Client instrumentation for the browser is experimental and mostly unspecified." `traceparent` also isn't one of the headers a page may send to another origin without asking, so the API's CORS policy has to allow it. The task board's `Authorization` header already makes the browser ask first, as [the HTTP article](/dump/blog/http-from-tcp-to-fetch/#cors-with-preflight) explains. So `traceparent` is one more name in the list of allowed headers. And the task board accepts `traceparent` from any caller. A request sent with a made-up header was recorded under the made-up trace ID, with the made-up parent. With the flags set to `-00`, Jaeger recorded nothing for the request. Its log entries still carried the made-up ID.
 
 ## Back to Ada's completion
 
-Ada's lines are the 25 entries that carry her trace ID. You find it from her task ID through the task board's own `Task 1 completed by user 1001` entry, or from the `traceId` in the error she got. ASP.NET Core gave her request that ID when it arrived, every entry written during the request carried it, and the mail client passed it to the mail service in `traceparent`.
+Ada's lines are the 25 entries that carry her trace ID. You find the trace ID from her task ID through the task board's own `Task 1 completed by user 1001` entry, or from the `traceId` in the error she got. ASP.NET Core gave her request that ID when it arrived. Every entry written during the request carried it. The mail client passed it to the mail service in `traceparent`.
 
-Her 10 seconds went into waiting. With OpenTelemetry recording the same ID, the trace showed it: her task changed after about 100 ms, four attempts to send the email each got `503` in under 0.1 seconds, and the resilience handler's waits between them made up nearly all the rest. Then the last `503` became an exception and her `500`. The task stayed done, and the email never went out.
+Her 10 seconds went into waiting. With OpenTelemetry recording the same ID, the trace showed it:
+
+- Her task changed after about 100 ms.
+- Four attempts to send the email each got `503` in under 0.1 seconds.
+- The resilience handler's waits between those attempts made up nearly all the rest.
+
+Then the last `503` became an exception and her `500`. The task stayed done. The email never went out.
 
 ## Check your understanding
 
