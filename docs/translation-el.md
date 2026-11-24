@@ -33,6 +33,11 @@ Keep exactly as in the English article:
 - tag values
 - text the running example displays, also where prose or a table quotes it, such as «Remaining tasks: 3» or the **Complete a task now** button. Readers compare the article with what they see on screen.
 
+## Quotations
+
+- Quotes from normative specs (RFCs, W3C and WHATWG specs, OAuth and OpenID Connect specs, and similar standards) stay in English inside «», so MUST and SHOULD keep their exact meaning. The Greek prose around them explains the quote, as the English does.
+- Quotes from vendor docs, guides, books and blog posts are translated into Greek inside «». Identifiers inside them stay as written.
+
 ## Voice
 
 - Address the reader in the singular («Πατάς», «Ακολούθησε»), matching the casual "you" of the English articles.
