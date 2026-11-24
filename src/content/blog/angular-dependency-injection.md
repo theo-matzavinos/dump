@@ -2,7 +2,7 @@
 title: "Dependency injection, from first principles to Angular"
 description: "Follow one task API from plain TypeScript into Angular to see how tokens, providers, and injector hierarchies decide which instance and which configuration a class receives."
 pubDate: "2026-03-17"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - angular
   - dependency-injection
@@ -13,9 +13,9 @@ audience:
 
 An archive page needs to load tasks from a different server address, so it overrides the `API_URL` value in its own `providers`. The page itself now sees `/archive-api`. But the `TaskApi` service the page asks Angular for still sends requests to `/api`. Meanwhile, two task panels on the same board each keep their own selected task, even though both inject the same service class.
 
-Both behaviors follow a small set of rules about who creates an object and where it gets its own dependencies. This article builds those rules from the ground up: it starts with a plain TypeScript class that needs a logger and an address, and it carries that same `TaskApi` into Angular until the archive page's override makes sense.
+Both behaviors follow a small set of rules about who creates an object and where it gets its own dependencies. This article builds those rules from the ground up. It starts with a plain TypeScript class that needs a logger and an address. Then it carries that same `TaskApi` into Angular until the archive page's override makes sense.
 
-You'll need TypeScript classes and basic Angular components to follow along; [Splitting a task page into Angular components](/dump/blog/angular-component-composition/) covers the components and the `Task` shape used here. The Angular examples use Angular 22.2.1 with standalone components and signals.
+You'll need TypeScript classes to follow along. You'll also need [Splitting a task page into Angular components](/dump/blog/angular-component-composition/) for basic Angular components and the `Task` shape used here. The Angular examples use Angular 22.2.1 with standalone components and signals.
 
 ## Contents
 
@@ -31,7 +31,7 @@ You'll need TypeScript classes and basic Angular components to follow along; [Sp
 
 ## Using a dependency versus creating it
 
-Here's a task API that writes a log line each time it loads tasks. A real version would also call `fetch`, but logging is enough to follow the dependencies:
+Here's a task API that writes a log line each time it loads tasks. A real version would also call `fetch`. But logging is enough to follow the dependencies:
 
 ```ts
 class Logger {
@@ -50,7 +50,7 @@ class TaskApi {
 }
 ```
 
-`TaskApi` uses a logger and an address, but it also picks them: it creates its own `Logger` and hard-codes `/api`. So if a test wants to capture the log lines, or the archive page wants another address, someone has to edit `TaskApi`.
+`TaskApi` uses a logger and an address. But it also picks them: it creates its own `Logger` and hard-codes `/api`. So if a test wants to capture the log lines, or the archive page wants another address, someone has to edit `TaskApi`.
 
 A common first fix is a shared logger that everyone reuses:
 
@@ -65,7 +65,7 @@ function getLogger(): Logger {
 }
 ```
 
-This is a **singleton**: a single shared instance, created the first time someone asks for it. It stops every class from creating its own logger, but `TaskApi` would still call `getLogger()` itself, so it still decides where its logger comes from.
+This is a **singleton**: a single shared instance, created the first time someone asks for it. It stops every class from creating its own logger. But `TaskApi` would still call `getLogger()` itself, so it still decides where its logger comes from.
 
 The other option is to have `TaskApi` receive what it needs when it's created:
 
@@ -112,7 +112,7 @@ api.loadTasks();
 console.log(messages); // ["Loading tasks from /test-api/tasks"]
 ```
 
-That's dependency injection. There are no decorators and no framework here: `TaskApi` stopped choosing its own logger and address, and whoever creates it now makes that choice. Everything Angular adds automates this one idea.
+That's dependency injection. There are no decorators and no framework here. `TaskApi` stopped choosing its own logger and address. Whoever creates it now makes that choice. Everything Angular adds automates this one idea.
 
 ## Wiring by hand and with an injector
 
@@ -124,11 +124,21 @@ const taskApi = new TaskApi(logger, "/api");
 const archiveApi = new TaskApi(logger, "/archive-api");
 ```
 
-Both APIs share one logger, and each has its own address. You decided all of that in three lines.
+Both APIs share one logger. Each has its own address. You decided all of that in three lines.
 
-A real app has hundreds of these objects, and many depend on each other. Some code still has to decide how each one is created, which ones are shared, and which ones get special configuration. A **dependency injection container** does that wiring for you, following rules you register up front.
+A real app has hundreds of these objects. Many of them depend on each other. Some code still has to decide:
 
-Angular's containers are called **injectors**. When code asks an injector for something, the injector finds the matching rule, creates the value (first creating anything that value itself depends on), and keeps it so later requests get the same one.
+- how each one is created
+- which ones are shared
+- which ones get special configuration
+
+A **dependency injection container** does that wiring for you, following rules you register up front.
+
+Angular's containers are called **injectors**. When code asks an injector for something, the injector:
+
+1. finds the matching rule
+2. creates the value (first creating anything that value itself depends on)
+3. keeps the value so later requests get the same one
 
 ```mermaid
 flowchart LR
@@ -141,7 +151,7 @@ You still choose what's shared and what's configured differently. The injector g
 
 ## Where inject() can run
 
-In Angular, a class asks for a dependency by calling `inject()`. Here's the task API as an Angular service. It still uses `/api` directly; the next section turns the address into something injectable too.
+In Angular, a class asks for a dependency by calling `inject()`. Here's the task API as an Angular service. It still uses `/api` directly. The next section turns the address into something injectable too.
 
 Save `logger.ts`:
 
@@ -196,9 +206,15 @@ export class TaskPage {
 
 Clicking the button logs `Loading tasks from /api/tasks`.
 
-Notice that `inject(TaskApi)` sits in a field initializer, and `reload()` only uses the stored field. That placement matters, because `inject()` takes no injector argument. So how does it know which injector to ask?
+Notice that `inject(TaskApi)` sits in a field initializer. `reload()` only uses the stored field. That placement matters, because `inject()` takes no injector argument. So how does it know which injector to ask?
 
-Here's the mechanism. When Angular is about to create a component or service, it saves which injector is doing the creating in a hidden variable. Then it runs the class's constructor and field initializers, and when they finish it puts the previous value back. `inject()` reads that variable. The stretch of code that runs while the variable is set is called an **injection context**.
+Here's the mechanism. When Angular is about to create a component or service:
+
+1. It saves which injector is doing the creating in a hidden variable.
+2. It runs the class's constructor and field initializers.
+3. When they finish, it puts the previous value back.
+
+`inject()` reads that variable. The stretch of code that runs while the variable is set is called an **injection context**.
 
 A click handler runs later, after creation has finished and the variable is empty:
 
@@ -215,26 +231,38 @@ Clicking now throws:
 NG0203: The `TaskApi` token injection failed. `inject()` function must be called from an injection context such as a constructor, a factory function, a field initializer, or a function used with `runInInjectionContext`.
 ```
 
-The same goes for lifecycle methods such as `ngOnInit()`, timers, and any code after an `await`: they all run after creation. So `inject()` works in:
+The same goes for these, because they all run after creation:
+
+- lifecycle methods such as `ngOnInit()`
+- timers
+- any code after an `await`
+
+So `inject()` works in:
 
 - constructors and field initializers of classes that Angular creates;
 - provider factory functions, which you'll see in the next section;
 - framework callbacks that Angular runs in an injection context, such as functional router guards;
 - any function called synchronously from one of those places.
 
-The pattern is the one `TaskPage` uses: ask for dependencies while the class is created, store them in fields, and use the fields later. For the rare code that needs an injection context at another time, `runInInjectionContext(injector, callback)` sets the variable to the injector you pass and runs the callback. It's just as synchronous, so the context ends at the callback's first `await`.
+The pattern is the one `TaskPage` uses:
+
+1. Ask for dependencies while the class is created.
+2. Store them in fields.
+3. Use the fields later.
+
+For the rare code that needs an injection context at another time, `runInInjectionContext(injector, callback)` sets the variable to the injector you pass and runs the callback. It's just as synchronous, so the context ends at the callback's first `await`.
 
 ## Tokens and providers
 
 When `TaskPage` calls `inject(TaskApi)`, the class `TaskApi` is the lookup key. Angular calls that key a **token**. The rule that says how to produce the value for a token is a **provider**.
 
-`providedIn: "root"` is one way to register a provider: it tells the root injector "when someone asks for `TaskApi`, create one with `new TaskApi()`". Registering doesn't create anything yet. The root injector creates `TaskApi` the first time something asks for it, then keeps that one instance.
+`providedIn: "root"` is one way to register a provider: it tells the root injector "when someone asks for `TaskApi`, create one with `new TaskApi()`". Registering doesn't create anything yet. The root injector creates `TaskApi` the first time something asks for it. Then it keeps that one instance.
 
 Registering this way also helps **tree-shaking**, the build step that drops code nothing uses. If no code ever injects a root-provided service, the build can leave it out of your bundle.
 
 ### Values and interfaces need an InjectionToken
 
-The address `/api` is a string, and there's no class to use as its key. Interfaces don't work as keys either: TypeScript erases them when it compiles to JavaScript, so at runtime there's no `LogSink` left for Angular to look up.
+The address `/api` is a string. There's no class to use as its key. Interfaces don't work as keys either. TypeScript erases them when it compiles to JavaScript, so at runtime there's no `LogSink` left for Angular to look up.
 
 For these, you create a token object with `InjectionToken`. Here's the final `task-api.ts`, with the address moved into a token:
 
@@ -266,7 +294,13 @@ What to notice:
 
 ### Provider recipes
 
-You can also write providers yourself, as objects in a `providers` array. That array can live in the configuration passed to `bootstrapApplication`, on a route, or in a component's `@Component` options. Where you put it decides which injector holds it, which the next section covers.
+You can also write providers yourself, as objects in a `providers` array. That array can live in:
+
+- the configuration passed to `bootstrapApplication`
+- a route
+- a component's `@Component` options
+
+Where you put it decides which injector holds it. The next section covers those injectors.
 
 These examples use a second logger:
 
@@ -292,7 +326,7 @@ export class TimestampLogger extends Logger {
 | `{ provide: API_URL, useFactory: apiUrlFactory }`   | Calls the function once and returns its result                  |
 | `{ provide: Logger, useExisting: TimestampLogger }` | Looks up `TimestampLogger` and returns that same object         |
 
-A factory is a plain function that picks the value. It runs in an injection context, so it could also call `inject()` for anything it needs; this one only checks whether the app runs in development mode:
+A factory is a plain function that picks the value. It runs in an injection context, so it could also call `inject()` for anything it needs. This one only checks whether the app runs in development mode:
 
 ```ts
 import { isDevMode } from "@angular/core";
@@ -325,7 +359,13 @@ Angular doesn't have one injector. It has two connected trees of them:
 - **Environment injectors** hold app-wide providers. The root injector is one. Routes with their own `providers` get child environment injectors under it.
 - **Element injectors** belong to elements in templates. A component or directive that has a `providers` array gives its element its own injector with those providers. The element injector also holds the component and directive instances on that element.
 
-When a component calls `inject()`, Angular first checks its own element injector. Then it moves up through the element injectors of the elements it sits inside, continuing from each template into the parent component that uses it. If none of them has a provider for the token, it moves on to the environment injectors: the route's, then the root, then the platform injector that Angular creates once per page. If nothing matches, you get error NG0201, "No provider found".
+When a component calls `inject()`, Angular first checks its own element injector. Then it moves up through the element injectors of the elements it sits inside, continuing from each template into the parent component that uses it. If none of them has a provider for the token, it moves on to the environment injectors, in this order:
+
+1. the route's
+2. the root
+3. the platform injector that Angular creates once per page
+
+If nothing matches, you get error NG0201, "No provider found".
 
 ```mermaid
 flowchart BT
@@ -372,11 +412,11 @@ export class TaskPanel {
 }
 ```
 
-Render `<task-panel title="Today" />` and `<task-panel title="Later" />` side by side, and each panel gets its own `TaskSelection`. Clicking Select in Today leaves Later at `none`. Any component inside a panel that injects `TaskSelection` finds that panel's instance first, so it shares state with its own panel only.
+Render `<task-panel title="Today" />` and `<task-panel title="Later" />` side by side. Each panel gets its own `TaskSelection`. Clicking Select in Today leaves Later at `none`. Any component inside a panel that injects `TaskSelection` finds that panel's instance first, so it shares state with its own panel only.
 
 When Angular destroys a panel, it destroys that panel's `TaskSelection` too. A service that holds resources such as timers or subscriptions should release them in a `DestroyRef.onDestroy` callback.
 
-That answers the second opening surprise: two components injecting the same class share an instance when the same injector provides it, and get separate ones when each component's own injector does.
+That answers the second opening surprise. Two components injecting the same class share an instance when the same injector provides it. They get separate ones when each component's own injector does.
 
 ## Overriding a service's configuration
 
@@ -413,7 +453,7 @@ Why? Follow who creates what:
 2. `inject(TaskApi)` also starts at the page's element injector. It has no `TaskApi` provider, so the search continues up to the root injector, which has one.
 3. The root injector creates `TaskApi`. While it does, the root injector is the current injector, so the `inject(API_URL)` inside `TaskApi` asks the root and gets `/api`.
 
-It doesn't matter that the archive page asked first; the result is the same even when it's the very first code to request `TaskApi`. A component's `providers` only affect what that component's own injector, and the injectors below it, create.
+It doesn't matter that the archive page asked first. The result is the same even when the archive page is the very first code to request `TaskApi`. A component's `providers` only affect what that component's own injector, and the injectors below it, create.
 
 To get a `TaskApi` that uses the archive address, let the page's injector create one:
 
@@ -421,13 +461,13 @@ To get a `TaskApi` that uses the archive address, let the page's injector create
 providers: [TaskApi, { provide: API_URL, useValue: "/archive-api" }],
 ```
 
-Now the page's injector has both providers. It creates its own `TaskApi`, and that `TaskApi`'s `inject(API_URL)` finds the override in the same injector. Both lines show `/archive-api`. Every other page still gets the root `TaskApi` with `/api`.
+Now the page's injector has both providers. It creates its own `TaskApi`. That `TaskApi`'s `inject(API_URL)` finds the override in the same injector. Both lines show `/archive-api`. Every other page still gets the root `TaskApi` with `/api`.
 
 ## Queries use the same element injectors
 
 `inject()` looks upward from a component. A **query**, such as `viewChildren`, looks the other way: it asks Angular to find things in the component's template and hand them to the component. Queries run on the same element injectors.
 
-Here's how a query matches. For each element in the template it searches, Angular asks that element's injector whether it holds the token you passed: a component or directive class on the element, or a provider in the element's `providers`. This is the same lookup `inject()` performs at each step, but a query checks only that one element and doesn't move up to parents. When an element matches, Angular reads the token's value from that element's injector.
+Here's how a query matches. For each element in the template it searches, Angular asks that element's injector whether it holds the token you passed: a component or directive class on the element, or a provider in the element's `providers`. This is the same lookup `inject()` performs at each step. But a query checks only that one element and doesn't move up to parents. When an element matches, Angular reads the token's value from that element's injector.
 
 ### Querying by a provider token
 
@@ -461,7 +501,7 @@ export class TaskBoard {
 What to notice:
 
 - `viewChildren` returns a signal. Calling `this.selections()` gives an array with one `TaskSelection` per panel, in template order.
-- They're the exact objects each panel received from its own `inject(TaskSelection)`. The query didn't create anything; it read what the panels' element injectors already hold.
+- They're the exact objects each panel received from its own `inject(TaskSelection)`. The query didn't create anything. It read what the panels' element injectors already hold.
 - `TaskBoard` never mentions how panels store their selection internally. It only needs the token.
 
 The `read` option separates "which elements match" from "which value to read from them":
@@ -470,7 +510,7 @@ The `read` option separates "which elements match" from "which value to read fro
 readonly selections = viewChildren(TaskPanel, { read: TaskSelection });
 ```
 
-This matches the elements that have a `TaskPanel` component, then asks each of those element injectors for `TaskSelection`. The result is the same two objects. `read` is also how you get `ElementRef`, the wrapper around the underlying DOM element, from a matched element.
+This matches the elements that have a `TaskPanel` component. Then it asks each of those element injectors for `TaskSelection`. The result is the same two objects. `read` is also how you get `ElementRef`, the wrapper around the underlying DOM element, from a matched element.
 
 Queries stay inside one template. `viewChildren` in `TaskBoard` finds the `task-panel` elements in the board's template, but not the buttons inside each panel's own template.
 
@@ -490,7 +530,7 @@ A component can also put itself into its element injector under a token, so quer
 <ng-content />
 ```
 
-The two `task-item` elements belong to the caller's template, and `task-list` shows them where `<ng-content />` sits. To query projected content, a component uses `contentChildren` instead of `viewChildren`.
+The two `task-item` elements belong to the caller's template. `task-list` shows them where `<ng-content />` sits. To query projected content, a component uses `contentChildren` instead of `viewChildren`.
 
 Here's a token for anything that represents a listed task:
 
@@ -551,9 +591,9 @@ export class TaskList {
 With the two items from the caller's template, the list shows `2 tasks`. What to notice:
 
 - `useExisting` points the token at the `TaskItem` instance already on that element, so the query gets the component itself, not a second copy.
-- `forwardRef(() => TaskItem)` is needed because the decorator's options are evaluated before the `TaskItem` class exists. Writing `useExisting: TaskItem` there fails with TypeScript error TS2449, "Class 'TaskItem' used before its declaration". `forwardRef` wraps the reference in a function, and Angular calls that function later, once the class is defined.
+- `forwardRef(() => TaskItem)` is needed because the decorator's options are evaluated before the `TaskItem` class exists. Writing `useExisting: TaskItem` there fails with TypeScript error TS2449, "Class 'TaskItem' used before its declaration". `forwardRef` wraps the reference in a function. Angular calls that function later, once the class is defined.
 - `TaskList` doesn't import `TaskItem`. Any component that provides `LISTED_TASK` would be counted.
-- The item injects `TaskSelection` and finds the list's instance. Both directions run through element injectors: the item looks up to the list with `inject()`, and the list looks down to the items with a query.
+- The item injects `TaskSelection` and finds the list's instance. Both directions run through element injectors. The item looks up to the list with `inject()`. The list looks down to the items with a query.
 - `contentChildren` finds only direct children by default. Pass `{ descendants: true }` to also match elements nested deeper inside the projected content.
 
 ## Going further: viewProviders and resolution modifiers
@@ -585,15 +625,24 @@ Back to the two surprises from the start. The archive page's override didn't rea
 
 When injection does something unexpected, walk through these:
 
-1. **Is it the same token object?** Interfaces don't exist at runtime, and two `InjectionToken`s with the same description are still different tokens.
+1. **Is it the same token object?** Interfaces don't exist at runtime. Two `InjectionToken`s with the same description are still different tokens.
 2. **Did `inject()` run during creation?** NG0203 means it ran outside an injection context, such as in a click handler or after an `await`.
-3. **Where is the provider registered?** Check `providedIn`, app configuration, routes, and component `providers`. `@Injectable()` alone registers nothing.
-4. **Which injector creates the object?** A service gets its own dependencies from the injector that creates it, not from the component that asked for it.
-5. **Is a second instance being created?** A component's own `providers` and each `useClass` registration create new instances; `useExisting` points at one that already exists.
-6. **Can the lookup reach the provider?** Projected content, `viewProviders`, and resolution modifiers all change which injectors a lookup visits.
-7. **Is a query searching the right template?** `viewChildren` searches the component's template, `contentChildren` searches projected content, and neither looks inside child components' templates.
+3. **Where is the provider registered?** Check:
+   - `providedIn`
+   - app configuration
+   - routes
+   - component `providers`
 
-To test injection behavior, create the component or service through the injector setup you actually use, then check what it renders or which instance it received. Constructing every object by hand in a test skips the very provider configuration you meant to check.
+   `@Injectable()` alone registers nothing.
+4. **Which injector creates the object?** A service gets its own dependencies from the injector that creates it, not from the component that asked for it.
+5. **Is a second instance being created?** A component's own `providers` and each `useClass` registration create new instances. `useExisting` points at one that already exists.
+6. **Can the lookup reach the provider?** These all change which injectors a lookup visits:
+   - projected content
+   - `viewProviders`
+   - resolution modifiers
+7. **Is a query searching the right template?** `viewChildren` searches the component's template. `contentChildren` searches projected content. Neither looks inside child components' templates.
+
+To test injection behavior, create the component or service through the injector setup you actually use. Then check what it renders or which instance it received. Constructing every object by hand in a test skips the very provider configuration you meant to check.
 
 ## Sources and further reading
 
