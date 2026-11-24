@@ -2,6 +2,7 @@
 title: "Sent twice, saved twice: idempotency keys in ASP.NET Core"
 description: "Why a timeout after the save turns a retry into a duplicate task, what sends a request twice without your code deciding to, and how an idempotency key saved in PostgreSQL lets the task board recognize the repeat, both for its own POST /tasks and for its calls to the mail service."
 pubDate: "2026-10-20T11:00:00Z"
+updatedDate: "2026-11-24"
 tags:
   - aspnet-core
   - dotnet
@@ -11,11 +12,23 @@ audience:
   - backend
 ---
 
-Someone on a slow connection saves a task called "Write the release notes". The client waits two seconds, gives up, and tries again. The second attempt times out too. As far as the client knows, nothing was saved. But the task board now has two tasks called "Write the release notes", and the server's log shows two `INSERT` statements, each followed by a line saying the request finished.
+Someone on a slow connection saves a task called "Write the release notes". The client:
 
-The server did the work both times. So why did the client think it failed, and how do you make that second attempt harmless? This article follows the request through the client, the server, and the database to answer both questions, then applies the same fix to the task board's own calls to its mail service.
+1. waits two seconds
+2. gives up
+3. tries again
 
-You'll need [the resource-style and action-style endpoints article](/dump/blog/resource-style-and-action-style-endpoints/), which defines safe and idempotent methods and built `POST /tasks/{id}/complete`, and [the transactions article](/dump/blog/transactions-and-concurrent-edits/) for transactions, the version column, and `If-Match`. [async, await, and the thread pool](/dump/blog/aspnet-core-async-and-the-thread-pool/) explains `CancellationToken`, [EF Core behind the scenes](/dump/blog/ef-core-behind-the-scenes/) explains what `SaveChanges` sends, and [the layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) added the mail service call.
+The second attempt times out too. As far as the client knows, nothing was saved. But the task board now has two tasks called "Write the release notes". The server's log shows two `INSERT` statements, each followed by a line saying the request finished.
+
+The server did the work both times. So why did the client think it failed, and how do you make that second attempt harmless? This article follows the request through the client, the server, and the database to answer both questions. Then it applies the same fix to the task board's own calls to its mail service.
+
+You'll need:
+
+- [the resource-style and action-style endpoints article](/dump/blog/resource-style-and-action-style-endpoints/) for safe and idempotent methods, and for `POST /tasks/{id}/complete`, which it built
+- [the transactions article](/dump/blog/transactions-and-concurrent-edits/) for transactions, the version column, and `If-Match`
+- [async, await, and the thread pool](/dump/blog/aspnet-core-async-and-the-thread-pool/) for `CancellationToken`
+- [EF Core behind the scenes](/dump/blog/ef-core-behind-the-scenes/) for what `SaveChanges` sends
+- [the layered and sliced article](/dump/blog/layered-and-sliced-code-organization/) for the mail service call
 
 ## Contents
 
@@ -31,7 +44,21 @@ You'll need [the resource-style and action-style endpoints article](/dump/blog/r
 
 ## Set up the example
 
-The examples use the .NET 10 SDK (ASP.NET Core 10.0.13), EF Core 10.0.4 through Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3, Microsoft.Extensions.Http.Resilience 10.11.0, PostgreSQL 18.6, and Chromium 152, in the `Production` environment. The code starts from the sliced task board at the end of [the layered and sliced article](/dump/blog/layered-and-sliced-code-organization/), which, along with [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/), compares its layout and endpoint style with the alternatives. Background jobs, delivering email reliably, authentication, distributed locks, and tuning timeouts and retry policies are outside this article's scope.
+The examples use:
+
+- the .NET 10 SDK (ASP.NET Core 10.0.13)
+- EF Core 10.0.4 through Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
+- Microsoft.Extensions.Http.Resilience 10.11.0
+- PostgreSQL 18.6
+- Chromium 152
+
+The examples run in the `Production` environment. The code starts from the sliced task board at the end of [the layered and sliced article](/dump/blog/layered-and-sliced-code-organization/). That article, along with [the endpoints article](/dump/blog/resource-style-and-action-style-endpoints/), compares the task board's layout and endpoint style with the alternatives. These are outside this article's scope:
+
+- background jobs
+- delivering email reliably
+- authentication
+- distributed locks
+- tuning timeouts and retry policies
 
 To make the problem easy to see, `CreateTask` waits three seconds after saving:
 
@@ -40,7 +67,13 @@ await db.SaveChangesAsync(cancellationToken);
 await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken); // stands in for slow work after the save
 ```
 
-The delay stands in for anything slow that happens after the save: another service call, a busy server, or a slow network on the way back to the client. It widens a window that always exists, so you don't have to wait for bad luck to see what happens in it.
+The delay stands in for anything slow that happens after the save:
+
+- another service call
+- a busy server
+- a slow network on the way back to the client
+
+The delay widens a window that always exists, so you don't have to wait for bad luck to see what happens in it.
 
 ## What a timeout tells the client
 
@@ -79,42 +112,47 @@ Request finished HTTP/1.1 POST http://localhost:5080/tasks - 499 - - 1999.6807ms
 
 Step by step, for each attempt:
 
-1. The request reaches the server, and `SaveChangesAsync` sends the `INSERT` and commits it. The row is saved.
+1. The request reaches the server. `SaveChangesAsync` sends the `INSERT` and commits it. The row is saved.
 2. The handler starts its three-second delay.
-3. After two seconds, `HttpClient` gives up. It cancels the request and closes the connection, and your code gets a `TaskCanceledException`.
+3. After two seconds, `HttpClient` gives up. It cancels the request and closes the connection. Your code gets a `TaskCanceledException`.
 4. Kestrel, ASP.NET Core's web server, notices the closed connection and cancels the request's `CancellationToken`, which ends the delay early.
-5. No response was sent, so Kestrel logs status `499`. That's not a real HTTP status; Kestrel's source says it uses `499` "for logging" when "the request was aborted and no response was sent". Nothing is logged as a warning or an error.
+5. No response was sent, so Kestrel logs status `499`. That's not a real HTTP status. Kestrel's source says it uses `499` "for logging" when "the request was aborted and no response was sent". Nothing is logged as a warning or an error.
 
 What to notice:
 
-- Cancelling a request stops the code that's still running. It doesn't undo what already happened, and the commit happened in step 1.
-- From the client's side, three different situations look the same: the request never reached the server, the server did the work but the response was lost, or the server is still working. A timeout only tells the client that it stopped waiting.
+- Cancelling a request stops the code that's still running. Cancelling doesn't undo what already happened. The commit happened in step 1.
+- From the client's side, three different situations look the same:
+  - the request never reached the server
+  - the server did the work but the response was lost
+  - the server is still working
+
+  A timeout only tells the client that it stopped waiting.
 - So retrying after a timeout is a guess. For `POST /tasks`, a wrong guess creates a second task.
 
 ## Repeats you don't control
 
 Removing the retry loop doesn't make the problem go away, because your code isn't the only thing that sends a request twice.
 
-**The user.** Clicking Save twice sends two requests at once, and both succeed:
+**The user.** Clicking Save twice sends two requests at once. Both succeed:
 
 ```text
 201 /tasks/10003
 201 /tasks/10004
 ```
 
-**The browser.** When a browser sends a request on a connection it has used before, and that connection closes before any response arrives, Chromium sends the same request again on a new connection, whatever the method. In a test against a server that closes a reused connection when a `POST` arrives, a page's `fetch` `POST` went out twice, and the page's code saw a single `201` and never knew about the first attempt. Firefox's networking code has a similar rule. RFC 9110, the HTTP specification, allows this: "a client might automatically retry a POST request if the underlying transport connection closed before any part of a response is received, particularly if an idle persistent connection was used."
+**The browser.** When a browser sends a request on a connection it has used before, and that connection closes before any response arrives, Chromium sends the same request again on a new connection, whatever the method. In a test against a server that closes a reused connection when a `POST` arrives, a page's `fetch` `POST` went out twice. The page's code saw a single `201` and never knew about the first attempt. Firefox's networking code has a similar rule. RFC 9110, the HTTP specification, allows this: "a client might automatically retry a POST request if the underlying transport connection closed before any part of a response is received, particularly if an idle persistent connection was used."
 
-.NET's `HttpClient` has the same kind of rule but applies it only to requests without a body, so against the same server a JSON `POST` failed with `HttpRequestException: An error occurred while sending the request. (ResponseEnded)` instead of being resent.
+.NET's `HttpClient` has the same kind of rule but applies it only to requests without a body. So against the same server, a JSON `POST` failed with `HttpRequestException: An error occurred while sending the request. (ResponseEnded)` instead of being resent.
 
-**Angular.** The `retry()` operator from RxJS resends a request when it fails. Angular's HTTP guide describes it as attempting "to re-subscribe a specified number of times", and it retries every error, including a `400` or `422` that will never succeed.
+**Angular.** The `retry()` operator from RxJS resends a request when it fails. Angular's HTTP guide describes it as attempting "to re-subscribe a specified number of times". The operator retries every error, including a `400` or `422` that will never succeed.
 
-**Resilience handlers.** `AddStandardResilienceHandler` from `Microsoft.Extensions.Http.Resilience` adds retries to an `HttpClient`, and by default it retries every method, including `POST`. [The last section](#when-the-task-board-sends-the-request) shows what that does to the task board's emails.
+**Resilience handlers.** `AddStandardResilienceHandler` from `Microsoft.Extensions.Http.Resilience` adds retries to an `HttpClient`. By default, the handler retries every method, including `POST`. [The last section](#when-the-task-board-sends-the-request) shows what that does to the task board's emails.
 
 So a `POST` can arrive twice even if your code never retries. Whether that does any harm depends on the request.
 
 ## Which requests are safe to repeat
 
-[The endpoints article](/dump/blog/resource-style-and-action-style-endpoints/#what-http-and-fielding-say-about-post) covered the two RFC 9110 terms for this: a safe request is essentially read-only, like `GET`, and an idempotent request has the same intended effect whether it's sent once or several times. Sending some task board requests twice in a row:
+[The endpoints article](/dump/blog/resource-style-and-action-style-endpoints/#what-http-and-fielding-say-about-post) covered the two RFC 9110 terms for this. A safe request is essentially read-only, like `GET`. An idempotent request has the same intended effect whether it's sent once or several times. Sending some task board requests twice in a row:
 
 | Request | First | Second | Result |
 |---|---|---|---|
@@ -125,17 +163,17 @@ So a `POST` can arrive twice even if your code never retries. Whether that does 
 
 What to notice:
 
-- `complete` is idempotent because of how it's written: its `UPDATE` only matches a task that isn't done yet, so the second request changes nothing and still answers `204`.
-- The repeated `PUT` doesn't apply the change twice, because the version check rejects it. It answers `412`, so a client that retried has to reload the task, where it finds its own edit already saved.
+- `complete` is idempotent because of how it's written. Its `UPDATE` only matches a task that isn't done yet, so the second request changes nothing and still answers `204`.
+- The repeated `PUT` doesn't apply the change twice, because the version check rejects it. The repeated `PUT` answers `412`, so a client that retried has to reload the task. There, the client finds its own edit already saved.
 - `POST /tasks` creates a new row every time. Nothing in the request tells the server it has seen this one before.
 
-RFC 9110 sets the rule for clients that retry on their own: "A client SHOULD NOT automatically retry a request with a non-idempotent method unless it has some means to know that the request semantics are actually idempotent, regardless of the method, or some means to detect that the original request was never applied." `POST` isn't idempotent by definition, but a particular `POST`, such as `complete`, can be. So the way out for `POST /tasks` is to give the server something that tells it a request is a repeat.
+RFC 9110 sets the rule for clients that retry on their own: "A client SHOULD NOT automatically retry a request with a non-idempotent method unless it has some means to know that the request semantics are actually idempotent, regardless of the method, or some means to detect that the original request was never applied." `POST` isn't idempotent by definition. But a particular `POST`, such as `complete`, can be. So the way out for `POST /tasks` is to give the server something that tells it a request is a repeat.
 
 ## Idempotency keys
 
 An **idempotency key** is a random value the client creates once for each thing the user means to do, such as "create this task", and sends with every attempt. The server saves the key in the same transaction as the task. When a request arrives with a key the server has already saved, the server knows the work is done and returns the existing task instead of creating another one.
 
-The client sends the key in an `Idempotency-Key` request header. The name comes from a proposal to the IETF, the group that writes the HTTP standards. The proposal expired without becoming a standard, but Stripe's API and other public APIs use the header the way it describes. ASP.NET Core has nothing built in for it, so the code below is the whole implementation.
+The client sends the key in an `Idempotency-Key` request header. The name comes from a proposal to the IETF, the group that writes the HTTP standards. The proposal expired without becoming a standard. But Stripe's API and other public APIs use the header the way the proposal describes. ASP.NET Core has nothing built in for it, so the code below is the whole implementation.
 
 ### The server side
 
@@ -206,12 +244,12 @@ What to notice:
 - The key is the table's primary key, so PostgreSQL refuses a second row with the same key. That refusal is error `23505`, a unique violation, which EF Core wraps in a `DbUpdateException`. On SQL Server the same refusal is error `2627` or `2601`, and on MySQL it's `1062`, so the `catch` filter checks those numbers instead.
 - `ChangeTracker.Clear()` drops the task and key that failed to save, so the context doesn't try to insert them again. Then the handler reads the task the key points to and returns it.
 - The only unique constraint this insert can violate is the key's, since task ids come from the database. A table with other unique columns would also check which constraint failed, through `PostgresException.ConstraintName`.
-- The response is the task as it is now. If someone renamed it in between, a replay shows the new title; AWS's guidance on retries asks only for a "semantically equivalent response". Stripe's API stores the original status code and body instead and replays them exactly, at the cost of more columns.
+- The response is the task as it is now. If someone renamed it in between, a replay shows the new title. AWS's guidance on retries asks only for a "semantically equivalent response". Stripe's API stores the original status code and body instead and replays them exactly, at the cost of more columns.
 - The key is optional. Without one, the handler works as before and isn't protected. An API can also require it and answer `400` when it's missing.
 
 ### The client side
 
-The key belongs to the user's action, not to the HTTP attempt, so the client creates it once, before its first attempt, and sends the same value every time. The opening's client, changed to do that:
+The key belongs to the user's action, not to the HTTP attempt. So the client creates it once, before its first attempt, and sends the same value every time. The opening's client, changed to do that:
 
 ```csharp
 var key = Guid.CreateVersion7().ToString();
@@ -224,7 +262,7 @@ for (var attempt = 1; attempt <= 3; attempt++)
 }
 ```
 
-Creating the key inside the loop would give each attempt its own key, and the server would treat every retry as new.
+Creating the key inside the loop would give each attempt its own key. So the server would treat every retry as new.
 
 In an Angular component, the key can live as long as the form's current task. It's replaced only after a save succeeds, so pressing Save again after a timeout resends the same key:
 
@@ -285,7 +323,7 @@ Sending the same key with a different title gets the first task back:
 same key, title "Fix the login form"         201 /tasks/10007   {"title":"Plan the sprint"}
 ```
 
-The client asked for "Fix the login form", got a `201`, and no such task exists. Reusing a key for something else is a bug in the client, and replaying the wrong task hides it. So the server also saves a **fingerprint** of the request, a hash of its content, and compares it on a replay. The table gets one more column:
+The client asked for "Fix the login form" and got a `201`. But no such task exists. Reusing a key for something else is a bug in the client. Replaying the wrong task hides that bug. So the server also saves a **fingerprint** of the request, a hash of its content, and compares it on a replay. The table gets one more column:
 
 ```sql
 create table idempotency_keys (
@@ -344,13 +382,16 @@ no key                                       201 /tasks/10018
 
 What to notice:
 
-- The fingerprint is a SHA-256 hash of the bound `NewTask` record rather than the raw body. Extra spaces, a different property order, or spelling out a default value such as `"priority":"Normal"` give the same fingerprint.
+- The fingerprint is a SHA-256 hash of the bound `NewTask` record rather than the raw body. These give the same fingerprint:
+  - extra spaces
+  - a different property order
+  - spelling out a default value such as `"priority":"Normal"`
 - The return type now lists `ProblemHttpResult` next to `Created<TaskDetails>`, since the handler can answer either.
 - In the Angular form, the key survives a failed save. If the user edits the form after a timeout and saves again, the same key arrives with a different body. If the first attempt was saved, the `422` tells the user it went through.
-- `StringLength(100)` validates the header like any other parameter: a 101-character key answers `400` with a validation error for `idempotencyKey`.
+- `StringLength(100)` validates the header like any other parameter. A 101-character key answers `400` with a validation error for `idempotencyKey`.
 - The jump from 10014 to 10018 is expected. Each insert that failed on the key had already taken an id from the sequence before the unique violation rolled it back, and PostgreSQL doesn't reuse those ids.
 
-The IETF proposal suggests the same status codes: `422` for a key reused with a different payload, and `400` when an API requires a key and it's missing. It leaves the fingerprint optional and recommends a UUID "or a similar random identifier" as the key. Stripe's API accepts keys up to 255 characters.
+The IETF proposal suggests the same status codes: `422` for a key reused with a different payload, and `400` when an API requires a key and it's missing. The proposal leaves the fingerprint optional. It recommends a UUID "or a similar random identifier" as the key. Stripe's API accepts keys up to 255 characters.
 
 ### Two requests with the same key at once
 
@@ -364,11 +405,11 @@ Eight requests with the same key, sent at the same moment, five times:
 8 × 201 /tasks/10043   tasks: 1
 ```
 
-Every request gets the same task. That works because of how PostgreSQL handles a unique index: "If a conflicting row has been inserted by an as-yet-uncommitted transaction, the would-be inserter must wait to see if that transaction commits." The first request's insert holds the key. The others wait inside `SaveChangesAsync` until it commits, or, if they arrive after the commit, find the key at once. Either way they fail with the unique violation and replay.
+Every request gets the same task. That works because of how PostgreSQL handles a unique index: "If a conflicting row has been inserted by an as-yet-uncommitted transaction, the would-be inserter must wait to see if that transaction commits." The first request's insert holds the key. Each of the others either waits inside `SaveChangesAsync` until the first request's transaction commits, or, if its insert runs after the commit, finds the key at once. Either way they fail with the unique violation and replay.
 
-To see the wait on its own, a `psql` session inserts a key and keeps its transaction open for three seconds while the API receives a request with the same key. `pg_stat_activity` shows the request waiting on a `Lock` of type `transactionid`. When `psql` rolls back, the request goes ahead and creates its task; when `psql` commits, the request finds the key and, since `psql` saved a different fingerprint, answers `422`.
+To see the wait on its own, a `psql` session inserts a key and keeps its transaction open for three seconds while the API receives a request with the same key. `pg_stat_activity` shows the request waiting on a `Lock` of type `transactionid`. When `psql` rolls back, the request goes ahead and creates its task. When `psql` commits, the request finds the key and, since `psql` saved a different fingerprint, answers `422`.
 
-So a duplicate that arrives while the first request is still saving waits for it rather than failing. The cost is a lock held for the length of the save. The IETF proposal takes the other approach and answers `409 Conflict` while the first request is still running, which needs an "in progress" row and a way to clean it up if that request crashes.
+So a duplicate that arrives while the first request is still saving waits for it rather than failing. The cost is a lock held for the length of the save. The IETF proposal takes the other approach. The proposal answers `409 Conflict` while the first request is still running. That needs an "in progress" row, and a way to clean it up if that request crashes.
 
 ### Removing old keys
 
@@ -378,20 +419,20 @@ The table grows with every keyed request. Keys only need to outlive the client's
 delete from idempotency_keys where created_at < now() - interval '24 hours';
 ```
 
-After the delete, a request with that old key creates a new task. Stripe documents removing keys once they're "at least 24 hours old", and the IETF proposal leaves the expiry to each API. Running the delete on a schedule is background work that this article leaves out.
+After the delete, a request with that old key creates a new task. Stripe documents removing keys once they're "at least 24 hours old". The IETF proposal leaves the expiry to each API. Running the delete on a schedule is background work that this article leaves out.
 
 ## Other ways to make creation safe to repeat
 
 An idempotency key is one of several ways for a server to recognize a repeat.
 
-**A client-generated id.** The client creates the task's id itself, for example with `Guid.CreateVersion7()` in .NET 9 and later, and the table uses a `uuid` primary key. A repeat inserts the same id, and PostgreSQL's `on conflict do nothing` turns the second insert into a no-op:
+**A client-generated id.** The client creates the task's id itself, for example with `Guid.CreateVersion7()` in .NET 9 and later. The table uses a `uuid` primary key. A repeat tries to insert the same id, and PostgreSQL's `on conflict do nothing` turns that second insert into a no-op:
 
 ```sql
 insert into client_tasks (id, title) values ('0199f5a8-6a51-7c2e-9a44-1d2f3b4c5d6e', 'Write the release notes')
 on conflict (id) do nothing returning id;
 ```
 
-The first run returns the id (`INSERT 0 1`); the second returns no rows (`INSERT 0 0`). A third run with the same id and the title "Fix the login form" also returns `INSERT 0 0`, silently: without a fingerprint, a different request with the same id goes unnoticed. The task board's ids are integers the database generates, so switching would change the table and the API.
+The first run returns the id (`INSERT 0 1`). The second returns no rows (`INSERT 0 0`). A third run with the same id and the title "Fix the login form" also returns `INSERT 0 0`, silently. Without a fingerprint, a different request with the same id goes unnoticed. The task board's ids are integers the database generates, so switching would change the table and the API.
 
 **A natural unique constraint.** If the data has something that must be unique, such as an order number from another system, a unique index on it rejects the repeat. Tasks have nothing like that: two tasks can share a title.
 
@@ -406,14 +447,20 @@ The first run returns the id (`INSERT 0 1`); the second returns no rows (`INSERT
 
 ## When the task board sends the request
 
-The task board also makes requests of its own: `HttpMailSender` posts each completion email to the mail service. Adding the standard resilience handler to its `HttpClient` is one line:
+The task board also makes requests of its own. `HttpMailSender` posts each completion email to the mail service. Adding the standard resilience handler to its `HttpClient` is one line:
 
 ```csharp
 builder.Services.AddHttpClient<IMailSender, HttpMailSender>(client => client.BaseAddress = new Uri(builder.Configuration["Mail:BaseUrl"]!))
     .AddStandardResilienceHandler();
 ```
 
-By default, the handler retries up to three times, waiting a little longer each time, after a connection failure, an attempt that runs longer than 10 seconds, or a `408`, `429`, or any `5xx` response. Microsoft's documentation states the risk directly: "By default, the standard resilience handler is configured to make retries for all HTTP methods. … if a POST request inserts a new record to a database, then making retries for such a request could lead to data duplication." For the mail service, duplication means a second email.
+By default, the handler retries up to three times, waiting a little longer each time. The handler retries after:
+
+- a connection failure
+- an attempt that runs longer than 10 seconds
+- a `408`, `429`, or any `5xx` response
+
+Microsoft's documentation states the risk directly: "By default, the standard resilience handler is configured to make retries for all HTTP methods. … if a POST request inserts a new record to a database, then making retries for such a request could lead to data duplication." For the mail service, duplication means a second email.
 
 A stand-in mail service shows it. It sends the email and then answers `503`, as a service might when it fails after doing the work:
 
@@ -424,9 +471,9 @@ with handler    complete: 204    emails sent: 2
 
 What to notice:
 
-- This is the opening with the roles swapped. The task board is now the client, the mail service did the work, and the `503` told the task board it failed.
+- This is the opening with the roles swapped. The task board is now the client. The mail service did the work. The `503` told the task board it failed.
 - Without the handler, completing the task answered `500` even though the task was saved as done before the email was sent.
-- With the handler, the retry hid the `503` from the person completing the task, and sent the assignee a second email.
+- With the handler, the retry hid the `503` from the person completing the task. The retry also sent the assignee a second email.
 
 The fix is the same as for `POST /tasks`. If the mail service accepts an idempotency key, `HttpMailSender` creates one per email, before the handler's retries:
 
@@ -457,15 +504,23 @@ builder.Services.AddHttpClient<IMailSender, HttpMailSender>(client => client.Bas
     .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods());
 ```
 
-That run sends one email and answers `500`, like having no handler. `DisableForUnsafeHttpMethods` stops retries for `POST`, `PATCH`, `PUT`, `DELETE`, and `CONNECT`, which includes `PUT` and `DELETE` even though RFC 9110 defines them as idempotent. It's marked experimental in the package source, although calling it as above produces no warning.
+That run sends one email and answers `500`, like having no handler. `DisableForUnsafeHttpMethods` stops retries for these methods:
+
+- `POST`
+- `PATCH`
+- `PUT`
+- `DELETE`
+- `CONNECT`
+
+That includes `PUT` and `DELETE`, even though RFC 9110 defines them as idempotent. `DisableForUnsafeHttpMethods` is marked experimental in the package source, although calling it as above produces no warning.
 
 Neither fix gets the email out when the mail service is down for longer than the retries last. That needs the email to be stored and sent later by background work, which is outside this article.
 
 ## Back to the duplicate task
 
-So why did the client think the save failed? Because a timeout only means the client stopped waiting. The `INSERT` had already committed when the client gave up, and cancelling the request couldn't undo it. Each retry did the same thing, and the client saw two failures for two saved tasks.
+The client thought the save failed. But a timeout only means the client stopped waiting. The `INSERT` had already committed when the client gave up. Cancelling the request couldn't undo it. Each retry did the same thing, and the client saw two failures for two saved tasks.
 
-The fix is to let the server recognize the retry. With an idempotency key created once per action and saved in the same transaction as the task, the retry finds the key and gets the first task back: one row, whatever happened to the first response. The same holds when the task board is the client: the mail service can only ignore a retried email if the email carries a key it can recognize.
+The fix is to let the server recognize the retry. With an idempotency key created once per action and saved in the same transaction as the task, the retry finds the key and gets the first task back. That's one row, whatever happened to the first response. The same holds when the task board is the client. The mail service can only ignore a retried email if the email carries a key it can recognize.
 
 | Request | Safe to repeat? | What makes it safe |
 |---|---|---|
