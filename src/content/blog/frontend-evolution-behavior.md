@@ -2,7 +2,7 @@
 title: "From changing elements to managing application state"
 description: "Build the same task list with native JavaScript, jQuery, and Angular to see who keeps the count, the rows, and the filter in agreement."
 pubDate: "2026-10-02T11:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - javascript
   - jquery
@@ -11,17 +11,29 @@ audience:
   - frontend
 ---
 
-You check a task's checkbox, but the line above the list still says "Remaining tasks: 2". You switch the filter to Active, and the finished task is still there. Each piece of code did its own job: the checkbox changed, and the task object was updated. But nothing updated the count or the filtered list, so the page now disagrees with itself.
+You check a task's checkbox. But the line above the list still says "Remaining tasks: 2". You switch the filter to Active. The finished task is still there. Each part did its own job. The browser checked the checkbox. The script updated the task object. But nothing updated the count or the filtered list, so the page now disagrees with itself.
 
 That bug runs through this whole article:
 
 > When one action affects several parts of the interface, who keeps them consistent?
 
-You'll build the same small task list three times: with the browser's own DOM methods, with jQuery, and with Angular. Each version fixes the bug, and each one puts the fixing code in a different place.
+You'll build the same small task list three times:
 
-You'll need the basics from [HTML, the DOM, and events](/dump/blog/html-dom-and-events/): what an element, a property, and an event listener are. The Angular part also leans on [values, references, and identity](/dump/blog/values-references-and-identity/), and the text explains the one idea it borrows.
+- with the browser's own DOM methods
+- with jQuery
+- with Angular
 
-One note before you start. The three versions aren't a ladder where each tool replaces the last. Plenty of good code today is plain JavaScript, and plenty of working apps still run jQuery. The comparison shows what each tool takes off your plate and what it leaves on it. Here, **native** means using only what the browser provides, with no library added. The examples have no server, so nothing survives a reload. They were checked with jQuery 4.0.0 and Angular 22.2.1 in Chromium.
+Each version fixes the bug. Each one puts the fixing code in a different place.
+
+You'll need [HTML, the DOM, and events](/dump/blog/html-dom-and-events/) for the basics:
+
+- what an element is
+- what a property is
+- what an event listener is
+
+The Angular part also leans on [values, references, and identity](/dump/blog/values-references-and-identity/) for identity, which a signal uses to tell whether it got a different array. The text explains that one idea too.
+
+One note before you start. The three versions aren't a ladder where each tool replaces the last. Plenty of good code today is plain JavaScript. Plenty of working apps still run jQuery. The comparison shows what each tool takes off your plate and what it leaves on it. Here, **native** means using only what the browser provides, with no library added. The examples have no server, so nothing survives a reload. They were checked with jQuery 4.0.0 and Angular 22.2.1 in Chromium.
 
 ## Contents
 
@@ -43,7 +55,14 @@ Before you write any JavaScript, the browser already knows how to:
 - Check and uncheck a checkbox.
 - Check a form's required fields and submit it.
 
-A server can build a whole application from those pieces alone. It sends HTML with links and forms, receives each submitted form, saves the data, and answers with a new page. JavaScript can then improve one part of that page, for example by adding a task without loading a new page. It doesn't have to take over everything else.
+A server can build a whole application from those pieces alone:
+
+1. It sends HTML with links and forms.
+2. It receives each submitted form.
+3. It saves the data.
+4. It answers with a new page.
+
+JavaScript can then improve one part of that page, for example by adding a task without loading a new page. It doesn't have to take over everything else.
 
 ### The task list you'll build
 
@@ -133,7 +152,7 @@ Follow the operations:
 
 The browser checks and unchecks the box by itself. Your handler only copies that choice into your data.
 
-Code like this is **imperative**: it lists the steps to perform. Create this element, put this text in it, attach this handler, insert this row. For a small enhancement, that's easy to read and maintain.
+Code like this is **imperative**: it lists the steps to perform. Create this element, put this text in it, insert this row, attach this handler. For a small enhancement, that's easy to read and maintain.
 
 To try it, save the script as `tasks.js` next to the HTML file and replace the comment at the end of `<body>` with:
 
@@ -141,13 +160,17 @@ To try it, save the script as `tasks.js` next to the HTML file and replace the c
 <script type="module" src="./tasks.js"></script>
 ```
 
-`type="module"` loads the file as a JavaScript module. A module runs after the browser has read the whole HTML document, so the elements the script looks for already exist, and its top-level variables stay inside that file instead of becoming globals. Chromium-based browsers refuse to load a module script into a page opened straight from disk (a `file://` address), so serve the folder with a small local server, such as `python3 -m http.server`, and open the address it prints.
+`type="module"` loads the file as a JavaScript module. A module runs after the browser has read the whole HTML document, so the elements the script looks for already exist. A module's top-level variables also stay inside that file instead of becoming globals. Chromium-based browsers refuse to load a module script into a page opened straight from disk (a `file://` address). So serve the folder with a small local server, such as `python3 -m http.server`, and open the address it prints.
 
-Now check the box. `task.done` changes, but the count still says one task remains, and the filter does nothing yet. That gap is deliberate: creating a row isn't the same as implementing the whole interaction.
+Now check the box. `task.done` changes. But the count still says one task remains. The filter does nothing yet. That gap is deliberate: creating a row isn't the same as implementing the whole interaction.
 
 ## The same row with jQuery
 
-For years, browsers disagreed on DOM details, and the standard DOM methods were long-winded. jQuery gave developers one short, consistent way to find elements, change them, and handle events.
+For years, browsers disagreed on DOM details. The standard DOM methods were long-winded. jQuery gave developers one short, consistent way to:
+
+- find elements
+- change them
+- handle events
 
 Everything goes through the `$` function. `$("#task-list")` finds the matching elements and returns a **jQuery object**: a wrapper around those elements with methods for changing them.
 
@@ -177,9 +200,13 @@ What to notice:
 
 - `$` with an HTML string such as `"<li>"` creates a new element instead of finding one.
 - The `$` at the start of a variable name is only a naming habit. It reminds you that the value is a jQuery wrapper.
-- `.text(...)` sets text content, `.prop(...)` reads or writes a DOM property such as `checked`, `.on(...)` adds an event handler, and `.append(...)` inserts content.
+- Each method does one job:
+  - `.text(...)` sets text content.
+  - `.prop(...)` reads or writes a DOM property such as `checked`.
+  - `.on(...)` adds an event handler.
+  - `.append(...)` inserts content.
 
-The code is shorter, but the count is still wrong after you check the box. Nothing told jQuery to change it. jQuery makes each DOM operation easier, but it doesn't decide:
+The code is shorter. But the count is still wrong after you check the box. Nothing told jQuery to change it. jQuery makes each DOM operation easier. But it doesn't decide:
 
 - Which object represents a task.
 - Whether completing a task changes the count.
@@ -212,16 +239,23 @@ Different choices can work. A tiny page could count the checked boxes in the DOM
 In the full examples:
 
 - The task records and the selected filter live in JavaScript variables. They're the source of truth.
-- The checkboxes, the rows' visibility, and the count text are calculated from them.
+- These are calculated from them:
+  - the checkboxes
+  - the rows' visibility
+  - the count text
 - The title someone is still typing stays in the input until they submit it. Only then does it become a task record.
 
 ### One render function for the whole list
 
 You can fix the bug in plain JavaScript. Each handler changes the data, then calls one `render()` function that brings every affected part of the page up to date.
 
-The complete native version replaces the short script. It comes in three pieces; put them in `tasks.js` in this order.
+The complete native version replaces the short script. It comes in three pieces. Put them in `tasks.js` in this order.
 
-First, the elements, the state, and a function that creates one row:
+The first piece has:
+
+- the elements
+- the state
+- a function that creates one row
 
 ```js
 const form = document.querySelector("#task-form");
@@ -263,7 +297,7 @@ function createRow(task) {
 What to notice:
 
 - `tasks` and `filter` are the source of truth.
-- A **Map** stores values under keys. `rows` maps each task ID to that task's `<li>` and checkbox, so `render()` can find an existing row instead of building a new one. It only remembers elements; it doesn't hold its own copy of the task data.
+- A **Map** stores values under keys. `rows` maps each task ID to that task's `<li>` and checkbox, so `render()` can find an existing row instead of building a new one. `rows` only remembers elements. It doesn't hold its own copy of the task data.
 - The checkbox handler changes `task.done`, then calls `render()`. It doesn't touch the count or the filter itself.
 - If completing a task hides its row (say the Active filter is selected), the checkbox that had keyboard focus disappears. The handler moves focus to the filter, so a keyboard user isn't left on a control that's gone.
 
@@ -354,16 +388,34 @@ render();
 What to notice:
 
 - `event.preventDefault()` stops the browser's own form submission, the page reload described earlier.
-- `required` already rejects an empty title, but a title of only spaces passes it. `trim()` removes the spaces around the text. If nothing is left, `setCustomValidity` marks the input invalid with that message and `reportValidity` shows the browser's usual validation bubble. Typing clears the message again, so the next attempt is checked from scratch.
+- `required` already rejects an empty title. But a title of only spaces passes it. `trim()` removes the spaces around the text. If nothing is left, `setCustomValidity` marks the input invalid with that message. Then `reportValidity` shows the browser's usual validation bubble. Typing clears the message again, so the next attempt is checked from scratch.
 - Every handler follows the same pattern: change `tasks` or `filter`, then call `render()`.
 
-That pattern is the fix for the opening bug. `render()` is the only code that writes the count, the checkboxes, and which rows are visible, so they can't drift apart.
+That pattern is the fix for the opening bug. `render()` is the only code that writes:
 
-It's a small renderer written for these three operations, though. Deleting a task would need code that removes its row and its `rows` entry. Renaming one would need code that refreshes the title text.
+- the count
+- the checkboxes
+- which rows are visible
+
+So they can't drift apart.
+
+`render()` is a small renderer written for three operations, though:
+
+- adding a task
+- marking a task complete or active again
+- filtering the list
+
+The handlers perform those operations. `render()` updates the page after each one. Deleting a task would need code that removes its row and its `rows` entry. Renaming one would need code that refreshes the title text.
 
 ### The jQuery version
 
-jQuery can follow the same plan. The data, the `rows` map, and the order of operations stay identical. Here's `createRow` with jQuery:
+jQuery can follow the same plan. These stay identical:
+
+- the data
+- the `rows` map
+- the order of operations
+
+Here's `createRow` with jQuery:
 
 ```js
 function createRow(task) {
@@ -401,7 +453,7 @@ The rest of the script makes the same swaps:
 | `form.addEventListener("submit", handler)`     | `$form.on("submit", handler)`                   |
 | `titleInput.reportValidity()`                  | `$titleInput[0].reportValidity()`               |
 
-`.val()` reads an input's or select's value, and `.val(newValue)` writes it. jQuery has no methods for `setCustomValidity` and `reportValidity`, so the code calls them, and `focus()`, on the DOM element itself. `[0]` gets that element: the first DOM element inside the jQuery wrapper. The wrapper and the element are two different objects.
+`.val()` reads an input's or select's value. `.val(newValue)` writes it. jQuery has no methods for `setCustomValidity` and `reportValidity`, so the code calls them, and `focus()`, on the DOM element itself. `[0]` gets that element: the first DOM element inside the jQuery wrapper. The wrapper and the element are two different objects.
 
 <details>
 <summary>The complete jQuery <code>tasks.js</code></summary>
@@ -514,14 +566,28 @@ render();
 
 </details>
 
-To run it, download the jQuery 4.0.0 browser build, save it next to the page as `jquery.min.js`, and load it before your script, because your code calls `$` as soon as it runs:
+To run it:
+
+1. Download the jQuery 4.0.0 browser build.
+2. Save it next to the page as `jquery.min.js`.
+3. Load it before your script, because your code calls `$` as soon as it runs:
 
 ```html
 <script src="./jquery.min.js"></script>
 <script type="module" src="./tasks.js"></script>
 ```
 
-So jQuery changes how each line talks to the browser. The data, the update rules, and `render()` are still your code, and you're still the one keeping the count, the checkboxes, and the visible rows in agreement.
+So jQuery changes how each line talks to the browser. These are still your code:
+
+- the data
+- the update rules
+- `render()`
+
+You're still the one keeping these in agreement:
+
+- the count
+- the checkboxes
+- the visible rows
 
 ## Describe the view with Angular
 
@@ -532,11 +598,15 @@ Look at what the page should show for any list of tasks:
 - A count of the tasks that aren't done.
 - An empty message when no rows are visible.
 
-In the native version, those rules are spread across `render()` as DOM writes. Angular lets you write them down once, as a description of the page, and does the DOM writes for you. That's **declarative rendering**: you describe what the page should look like for the current data, and the framework works out which DOM operations get it there.
+In the native version, those rules are spread across `render()` as DOM writes. Angular lets you write them down once, as a description of the page. It does the DOM writes for you. That's **declarative rendering**: you describe what the page should look like for the current data. The framework works out which DOM operations get it there.
 
-Three Angular words come up from here on. A **template** is the HTML-like text that describes the page, with placeholders for data. A **component** is a TypeScript class plus its template; below, it's the `TaskBoard` class. The **view** is the actual DOM that Angular builds from the template.
+Three Angular words come up from here on:
 
-Declarative rendering doesn't mean no step-by-step code runs. Angular still calls DOM methods like `createElement` behind the scenes, and your event handlers are still ordinary step-by-step code. What changes is who writes the code that keeps the page matching the data.
+- A **template** is the HTML-like text that describes the page, with placeholders for data.
+- A **component** is a TypeScript class plus its template. Below, it's the `TaskBoard` class.
+- The **view** is the actual DOM that Angular builds from the template.
+
+Declarative rendering doesn't mean no step-by-step code runs. Angular still calls DOM methods like `createElement` behind the scenes. Your event handlers are still ordinary step-by-step code. What changes is who writes the code that keeps the page matching the data.
 
 ### Template syntax you'll see
 
@@ -548,20 +618,20 @@ Declarative rendering doesn't mean no step-by-step code runs. Angular still call
 
 ### Signals
 
-The component stores its data in signals. A **signal** is a box holding a value. You read it by calling it, as in `tasks()`, and change it with `.set(newValue)` or `.update(fn)`, where `fn` receives the current value and returns the next one. Angular remembers which parts of the template read each signal and updates those parts when the signal changes.
+The component stores its data in signals. A **signal** is a box holding a value. You read it by calling it, as in `tasks()`. You change it with `.set(newValue)` or `.update(fn)`, where `fn` receives the current value and returns the next one. Angular remembers which parts of the template read each signal and updates those parts when the signal changes.
 
-`computed(...)` creates a read-only signal whose value is calculated from other signals. `remaining` below reads `tasks()`, so Angular recalculates it when `tasks` changes, and reuses the last result otherwise.
+`computed(...)` creates a read-only signal whose value is calculated from other signals. `remaining` below reads `tasks()`, so Angular recalculates it when `tasks` changes. Otherwise Angular reuses the last result.
 
 ### What you'll see in the TypeScript
 
 - `type TaskFilter = "all" | "active" | "completed"` is a **union type**: a `TaskFilter` can only be one of those three strings.
-- `interface Task { ... }` lists the fields every task object has. Types like these only exist for the TypeScript compiler; they're removed from the JavaScript the browser runs.
+- `interface Task { ... }` lists the fields every task object has. Types like these only exist for the TypeScript compiler. They're removed from the JavaScript the browser runs.
 - `signal<Task[]>([])` creates a signal that holds an array of tasks and starts empty. The type in angle brackets says what the signal holds.
 - `@Component({ ... })` is a **decorator**: it attaches the selector and template to the class that follows it.
 - `this` inside a method means the component instance, so `this.tasks` is the component's `tasks` signal.
 - `...` is **spread syntax**. `[...current, task]` builds a new array with every item of `current` followed by `task`. `{ ...task, done }` builds a new object with all of `task`'s properties, then sets `done` to the new value.
 
-Spread matters here because a signal decides whether its value changed by comparing the old and new value with `Object.is`, which checks for the same object, not the same contents. A new array counts as a change. If you pushed into the existing array instead, the signal would still hold the same array, and Angular wouldn't update anything. The [values article](/dump/blog/values-references-and-identity/#connect-the-model-to-angular) walks through why.
+Spread matters here because a signal decides whether its value changed by comparing the old and new value with `Object.is`, which checks for the same object, not the same contents. A new array counts as a change. If you pushed into the existing array instead, the signal would still hold the same array. Angular wouldn't update anything. The [values article](/dump/blog/values-references-and-identity/#connect-the-model-to-angular) walks through why.
 
 ### The task board component
 
@@ -643,8 +713,17 @@ Next, the part of the template that shows the filter and the list:
 What to notice:
 
 - This is the same HTML as before, plus bindings. In the file, it sits in the `template` string of `@Component({ ... })`.
-- The count, the rows, each checkbox's `checked`, and the empty message are written once, as expressions that read signals. Nothing in the component writes them again.
-- The checkbox's `(change)` passes three things to `setDone`: the task, the checkbox's new `checked` value, and the `<select>` element, through its `#filterSelect` name.
+- These are written once, as expressions that read signals:
+  - the count
+  - the rows
+  - each checkbox's `checked`
+  - the empty message
+
+  Nothing in the component writes them again.
+- The checkbox's `(change)` passes three things to `setDone`:
+  - the task
+  - the checkbox's new `checked` value
+  - the `<select>` element, through its `#filterSelect` name
 
 Last, the method that runs when a checkbox changes:
 
@@ -673,8 +752,8 @@ setDone(taskToChange: Task, done: boolean, filterSelect: HTMLSelectElement): voi
 What to notice:
 
 - `setDone` builds a new array and replaces the changed task with a new object made by `{ ...task, done }`. That new array is what tells the `tasks` signal something changed.
-- If the current filter is about to remove the row, it moves focus to the filter, as the native handler did. Angular hasn't updated the page yet when this runs, so the row is still on screen, and there's no `hidden` flag to check the way the native code did. The method works it out from the filter and the new `done` value instead.
-- `addTask` and `setFilter` follow the same idea: `addTask` stores `[...current, task]`, and `setFilter` calls `this.filter.set(value)`. Neither one updates the page itself.
+- If the current filter is about to remove the row, it moves focus to the filter, as the native handler did. Angular hasn't updated the page yet when this runs, so the row is still on screen. There's also no `hidden` flag to check the way the native code did. The method works it out from the filter and the new `done` value instead.
+- `addTask` and `setFilter` follow the same idea. `addTask` stores `[...current, task]`. `setFilter` calls `this.filter.set(value)`. Neither one updates the page itself.
 
 <details>
 <summary>The complete <code>task-board.ts</code></summary>
@@ -833,42 +912,85 @@ import { TaskBoard } from "./task-board";
 bootstrapApplication(TaskBoard);
 ```
 
-The page's `index.html` needs a `<task-board></task-board>` element; Angular renders the component inside it. In an existing application, import `TaskBoard` into a parent component instead and use `<task-board />` in the parent's template.
+The page's `index.html` needs a `<task-board></task-board>` element. Angular renders the component inside it. In an existing application, import `TaskBoard` into a parent component instead and use `<task-board />` in the parent's template.
 
 ### Follow one completion through the code
 
 Here's what happens when you check a task's box:
 
 1. The `(change)` binding calls `setDone(task, checkbox.checked, filterSelect)`.
-2. `setDone` builds a new array. The changed task becomes a new object with the new `done` value; every other task is the same object as before.
-3. `this.tasks.update(...)` stores that array. It's a different array from the old one, so the signal records a change, and Angular marks `remaining` and `visibleTasks`, which both read `tasks()`, as out of date.
-4. Angular then updates the page. It recalculates `remaining` and `visibleTasks`, rewrites the "Remaining tasks" text, and updates the list. Under the Active filter, it removes the completed task's `<li>`.
+2. `setDone` builds a new array. The changed task becomes a new object with the new `done` value. Every other task is the same object as before.
+3. `this.tasks.update(...)` stores that array. It's a different array from the old one, so the signal records a change. Angular marks `remaining` and `visibleTasks`, which both read `tasks()`, as out of date.
+4. Angular then updates the page:
+   - It recalculates `remaining` and `visibleTasks`.
+   - It rewrites the "Remaining tasks" text.
+   - It updates the list. Under the Active filter, it removes the completed task's `<li>`.
 
-Notice what isn't in the component: no `querySelector` for the count paragraph, and no map of row elements. The count is written once in the template, and `track task.id` does the job the `rows` map did. Even when a task is replaced by a new object, its ID stays the same, so Angular keeps that task's existing row and updates it instead of rebuilding the list.
+Notice what isn't in the component: no `querySelector` for the count paragraph, and no map of row elements. The count is written once in the template. `track task.id` does the job the `rows` map did. Even when a task is replaced by a new object, its ID stays the same, so Angular keeps that task's existing row and updates it instead of rebuilding the list.
 
-The DOM ends up a little different from the native version. The native and jQuery versions keep filtered-out rows in the list and hide them; Angular removes them and creates them again when the filter changes back. What the user sees is the same.
+The DOM ends up a little different from the native version. The native and jQuery versions keep filtered-out rows in the list and hide them. Angular removes them and creates them again when the filter changes back. What the user sees is the same.
 
-The handlers still call DOM methods directly: `focus()`, `setCustomValidity()`, and `reportValidity()`. That's fine. Angular has no template syntax for moving focus or showing the browser's validation bubble. The rule of thumb is to leave alone the parts the template describes: the rows, the checkboxes, and the count text. If you edit those by hand, Angular doesn't know about the change, and the page and the signals can disagree again.
+The handlers still call DOM methods directly:
+
+- `focus()`
+- `setCustomValidity()`
+- `reportValidity()`
+
+That's fine. Angular has no template syntax for moving focus or showing the browser's validation bubble. The rule of thumb is to leave alone the parts the template describes:
+
+- the rows
+- the checkboxes
+- the count text
+
+If you edit those by hand, Angular doesn't know about the change. Then the page and the signals can disagree again.
 
 ## What Angular takes over, and what it doesn't
 
-Angular keeps the template's text, properties, event listeners, and `@for` rows matching the signals. Your code still defines what a task is, how the filter works, and what completing a task means.
+Angular keeps these matching the signals:
 
-Angular also handles cleanup for what the template creates. A component is created when it appears on the page and destroyed when it's removed, and Angular removes its template's event listeners at that point. Anything you start yourself, such as a `setInterval` timer or a listener on `window`, keeps running until you stop it. Angular gives you `DestroyRef` to run that cleanup when the component is destroyed; the [lifecycle guide](https://angular.dev/guide/components/lifecycle) shows how.
+- the template's text
+- its properties
+- its event listeners
+- its `@for` rows
+
+Your code still defines:
+
+- what a task is
+- how the filter works
+- what completing a task means
+
+Angular also handles cleanup for what the template creates. A component is created when it appears on the page and destroyed when it's removed. Angular removes its template's event listeners when the component is destroyed. Anything you start yourself, such as a `setInterval` timer or a listener on `window`, keeps running until you stop it. Angular gives you `DestroyRef` to run that cleanup when the component is destroyed. The [lifecycle guide](https://angular.dev/guide/components/lifecycle) shows how.
 
 The native and jQuery versions never need cleanup, because their rows and listeners live as long as the page. If you turned them into widgets that get added and removed many times on one page, you'd have to remove their listeners and `rows` entries yourself. Hiding a row doesn't do either.
 
-Angular's help has a price: a dependency, a build step, template syntax, and rules about how signals notice changes. Break those rules, for example by changing an object inside a signal instead of replacing it, and the page goes stale again. [Angular change detection](/dump/blog/angular-change-detection/) covers how Angular decides what to update.
+Angular's help has a price:
+
+- a dependency
+- a build step
+- template syntax
+- rules about how signals notice changes
+
+Break those rules, for example by changing an object inside a signal instead of replacing it, and the page goes stale again. [Angular change detection](/dump/blog/angular-change-detection/) covers how Angular decides what to update.
 
 ## Where single-page applications fit
 
 All three versions add behavior to one page. None of them needs to change what's in the address bar.
 
-A **single-page application (SPA)** goes further: the browser loads one document, and your JavaScript handles moving between screens. When someone clicks a link inside the app, a **router**, code that maps addresses to screens, swaps the screen in place instead of letting the browser load a new page.
+A **single-page application (SPA)** goes further. The browser loads one document. Your JavaScript handles moving between screens. When someone clicks a link inside the app, a **router**, code that maps addresses to screens, swaps the screen in place instead of letting the browser load a new page.
 
-That hands your code more decisions. Suppose the task board becomes one screen at `/tasks`, next to a settings screen at `/settings`. Someone picks the Completed filter, opens Settings, then presses the browser's Back button. Should the board come back showing Completed? With ordinary pages, the browser and the server answer that between them. In an SPA, your code has to answer it, for example by putting the filter in the address as `/tasks?filter=completed`. [URLs as application state](/dump/blog/urls-as-application-state/) covers that choice. The same goes for loading states, where focus goes after a screen change, and which timers stop when a screen goes away.
+That hands your code more decisions. Suppose the task board becomes one screen at `/tasks`, next to a settings screen at `/settings`. Someone:
 
-Using Angular doesn't make a site an SPA. You can put an Angular component on one ordinary server-rendered page, and you can build client-side navigation without Angular. For how the first HTML of a page gets produced, see [Where HTML comes from](/dump/blog/html-rendering-methods/).
+1. picks the Completed filter
+2. opens Settings
+3. presses the browser's Back button
+
+Should the board come back showing Completed? With ordinary pages, the browser and the server answer that between them. In an SPA, your code has to answer it, for example by putting the filter in the address as `/tasks?filter=completed`. [URLs as application state](/dump/blog/urls-as-application-state/) covers that choice. The same goes for:
+
+- loading states
+- where focus goes after a screen change
+- which timers stop when a screen goes away
+
+Using Angular doesn't make a site an SPA. You can put an Angular component on one ordinary server-rendered page. You can also build client-side navigation without Angular. For how the first HTML of a page gets produced, see [Where HTML comes from](/dump/blog/html-rendering-methods/).
 
 ## Compare the three versions
 
@@ -879,7 +1001,13 @@ Using Angular doesn't make a site an SPA. You can put an Angular component on on
 | What a teammate has to learn              | DOM methods and your `render()`       | jQuery's methods and your `render()`      | Templates, signals, and how components start    |
 | What adding "delete task" takes           | Remove the row and its `rows` entry too | Remove the row and its `rows` entry too | Remove the task from the `tasks` array          |
 
-So, back to the opening question: who keeps the count, the rows, and the filter consistent? With native JavaScript and jQuery, your `render()` function does, and you write it. With Angular, you describe those relationships once in the template, and Angular keeps them current. You still touch the DOM in all three, and jQuery and native code can stay perfectly consistent with one well-placed `render()`. The difference is where that coordinating code lives and who maintains it.
+Three parts of the page have to stay consistent:
+
+- the count
+- the rows
+- the filter
+
+With native JavaScript and jQuery, your `render()` function keeps them consistent. You write that function. With Angular, you describe those relationships once in the template. Angular keeps them current. You still touch the DOM in all three. jQuery and native code can stay perfectly consistent with one well-placed `render()`. The difference is where that coordinating code lives and who maintains it.
 
 ## Closing check
 
