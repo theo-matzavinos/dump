@@ -2,7 +2,7 @@
 title: "From DOM changes to pixels: what the browser actually does"
 description: "Follow a task update through style, layout, paint, rasterization, and compositing, then use a real recording to find forced layout and fix it without changing the result."
 pubDate: "2026-10-07T10:00:00Z"
-updatedDate: "2026-10-15"
+updatedDate: "2026-11-24"
 tags:
   - browser
   - rendering
@@ -13,11 +13,17 @@ audience:
   - frontend
 ---
 
-You expand a task's details, mark it complete, or open its editor. The JavaScript might change only one attribute. The browser still has to work out what that change means for the visible page, and that work is where many rendering performance problems come from.
+You expand a task's details, mark it complete, or open its editor. The JavaScript might change only one attribute. The browser still has to work out what that change means for the visible page. That work is where many rendering performance problems come from.
 
-This article follows a small task list from a changed DOM value to pixels on the screen. You'll need to recognize an HTML element, a CSS declaration such as `color: red;`, and a JavaScript function. The [DOM and events article](/dump/blog/html-dom-and-events/) introduces those pieces, and [CSS layout fundamentals](/dump/blog/css-layout-fundamentals/) explains how boxes take up space. The rendering work itself is explained here step by step.
+This article follows a small task list from a changed DOM value to pixels on the screen. You'll need to recognize:
 
-The runnable page needs only a browser. The recording steps use the Performance panel in a Chromium-based browser such as Chrome or Edge, and the Angular example uses Angular 22.2.1 with TypeScript 6.0.3.
+- an HTML element
+- a CSS declaration such as `color: red;`
+- a JavaScript function
+
+See the [DOM and events article](/dump/blog/html-dom-and-events/) for those pieces and [CSS layout fundamentals](/dump/blog/css-layout-fundamentals/) for how boxes take up space. The rendering work itself is explained here step by step.
+
+The runnable page needs only a browser. The recording steps use the Performance panel in a Chromium-based browser such as Chrome or Edge. The Angular example uses Angular 22.2.1 with TypeScript 6.0.3.
 
 ## Contents
 
@@ -47,7 +53,11 @@ Each one raises a question:
 2. Why does moving the editor with `transform` usually cost less than moving it with `top` or `left`?
 3. Why can a line that only _reads_ a height make the browser do work?
 
-Counting how many lines of JavaScript run doesn't answer any of them. You need to follow what the change makes out of date, what the browser has to recompute, and what it can reuse.
+Counting how many lines of JavaScript run doesn't answer any of them. You need to follow:
+
+- what the change makes out of date
+- what the browser has to recompute
+- what the browser can reuse
 
 ## The DOM changes first, pixels come later
 
@@ -59,22 +69,37 @@ details.hidden = false;
 
 The DOM changes immediately: if the next line reads `details.hidden`, it gets `false`. But nothing new is on the screen yet. The browser finishes running your JavaScript first. Later, at its next chance to update the screen (usually lined up with the display's refresh), it works out what the changed DOM means visually and draws the result. If your handler made several changes, the browser can handle them all in that one update.
 
-Frameworks such as Angular add one step at the front. Your code changes application data, and Angular then writes the matching values into the DOM. After that, the browser does exactly the same rendering work as it would for hand-written JavaScript.
+Frameworks such as Angular add one step at the front. Your code changes application data. Angular then writes the matching values into the DOM. After that, the browser does exactly the same rendering work as it would for hand-written JavaScript.
 
 So there are separate milestones:
 
 1. Your event handler changes data or the DOM.
 2. A framework, if you use one, updates the DOM to match the data.
-3. The browser works out styles, sizes, positions, and drawing for the changed page.
+3. The browser works out these for the changed page:
+   - styles
+   - sizes
+   - positions
+   - drawing
 4. The display shows the new pixels.
 
 Finishing step 1 or 2 means the browser _can_ start the rest of the work, not that the user sees the result.
 
-This applies however the HTML first arrived. Static files, server-rendered HTML, and HTML built by client-side JavaScript all end up as DOM and CSS that the browser has to turn into pixels. [HTML delivery methods](/dump/blog/html-rendering-methods/) and [Angular change detection](/dump/blog/angular-change-detection/) cover how the HTML and the framework updates arrive.
+This applies however the HTML first arrived. These all end up as DOM and CSS that the browser has to turn into pixels:
+
+- static files
+- server-rendered HTML
+- HTML built by client-side JavaScript
+
+[HTML delivery methods](/dump/blog/html-rendering-methods/) and [Angular change detection](/dump/blog/angular-change-detection/) cover how the HTML and the framework updates arrive.
 
 ## From changed values to pixels
 
-Take the details paragraph again. Before it can appear, the browser answers a series of increasingly concrete questions: which CSS values apply, where the boxes go, what to draw, and which pixels to combine.
+Take the details paragraph again. Before it can appear, the browser answers a series of increasingly concrete questions:
+
+- which CSS values apply
+- where the boxes go
+- what to draw
+- which pixels to combine
 
 Here's a simplified diagram of that work. A given update doesn't always need every step:
 
@@ -90,29 +115,46 @@ flowchart LR
 
 ### Style: which values apply?
 
-The browser matches CSS rules to elements and works out which declarations win, including values inherited from parent elements. For example, the task title might now get the "completed" color, and the details paragraph no longer gets `display: none` from the `hidden` attribute.
+The browser matches CSS rules to elements and works out which declarations win, including values inherited from parent elements. For example, the task title might now get the "completed" color. The details paragraph no longer gets `display: none` from the `hidden` attribute.
 
-This step is called **style calculation**, or **style recalculation**. Some values can't be finished yet: a `width: 50%` can't become a pixel width until the browser knows how wide the parent is, and that's decided in the next step.
+This step is called **style calculation**, or **style recalculation**. Some values can't be finished yet. A `width: 50%` can't become a pixel width until the browser knows how wide the parent is. The parent's width is decided in the next step.
 
 ### Layout: how big, and where?
 
-The browser calculates every box's size and position from the styles, the content, and the available space. Text wrapping affects height, and a taller row changes where the rows below it go.
+The browser calculates every box's size and position from three inputs:
 
-This step is **layout**, which some tools call **reflow**. It's only about geometry, not colors. And because boxes affect each other, one changed element can mean recalculating its parent, its children, and its neighbors too.
+- the styles
+- the content
+- the available space
+
+Text wrapping affects height. A taller row changes where the rows below it go.
+
+This step is **layout**, which some tools call **reflow**. It's only about geometry, not colors. And because boxes affect each other, one changed element can mean recalculating more than itself:
+
+- its parent
+- its children
+- its neighbors
 
 ### Paint: what should be drawn?
 
-Next, the browser writes down drawing instructions in the order they need to happen. For one task row, that list might read: "rounded rectangle at (10, 20), 200 × 40, dark grey; text 'Task 1' at (16, 32), light grey." This step is **paint**, and the recorded list of instructions is a **display list**. Paint doesn't produce any pixels yet. It only describes what the pixels should look like.
+Next, the browser writes down drawing instructions in the order they need to happen. For one task row, that list might read: "rounded rectangle at (10, 20), 200 × 40, dark grey; text 'Task 1' at (16, 32), light grey." This step is **paint**. The recorded list of instructions is a **display list**. Paint doesn't produce any pixels yet. It only describes what the pixels should look like.
 
 ### Rasterization: turn drawing instructions into pixels
 
-**Rasterization** works through those drawing instructions and decides the color of every actual pixel. It's done in smaller pieces called **tiles**, and text and images can need extra work along the way.
+**Rasterization** works through those drawing instructions and decides the color of every actual pixel. Rasterization is done in smaller pieces called **tiles**. Text and images can need extra work along the way.
 
-The browser can keep rasterized pixels and reuse them. That reuse depends on the **raster scale**: the size the content was rasterized at. If something rasterized at normal size gets `transform: scale(2)`, its existing pixels are too coarse for the bigger size and would look blurry, so the browser may rasterize it again at the larger scale.
+The browser can keep rasterized pixels and reuse them. That reuse depends on the **raster scale**: the size the content was rasterized at. If something rasterized at normal size gets `transform: scale(2)`, its existing pixels are too coarse for the bigger size. They would look blurry, so the browser may rasterize it again at the larger scale.
 
 ### Compositing: combine the rendered pieces
 
-Finally, the browser takes the rasterized pieces and combines them, applying their positions, clipping, transparency, and some other effects, to build the image the display shows. This is **compositing**. Because it works with pixels that already exist, it can move or fade a piece without painting or rasterizing it again.
+Finally, the browser takes the rasterized pieces and combines them to build the image the display shows. While combining them, it applies:
+
+- their positions
+- clipping
+- transparency
+- some other effects
+
+That combining step is **compositing**. Because compositing works with pixels that already exist, it can move or fade a piece without painting or rasterizing it again.
 
 Real engines split this work into more steps than these five. Chromium's [RenderingNG architecture](https://developer.chrome.com/docs/chromium/renderingng-architecture) describes extra stages such as pre-paint, layerization, commit, and activation. The five steps here are a learning model that's accurate enough to reason about performance.
 
@@ -128,25 +170,25 @@ Which work a change needs depends on what actually becomes different on the page
 | Change only the title's color                  | Appearance, not its text or dimensions | Style and repainting the title; normally no layout for a color alone |
 | Animate the editor's `transform` and `opacity` | Drawn position and transparency        | Setup and drawing once, then possibly only compositing per step      |
 
-Be careful with names. A font-size change looks like a styling tweak, but bigger text can wrap differently and change the row's height. A class that sounds like a color might also set a border width. Utility-class frameworks such as Tailwind work the same way: a utility class is ordinary CSS, so a color utility and a height utility ask the browser for different work. Check what a change actually sets.
+Be careful with names. A font-size change looks like a styling tweak. But bigger text can wrap differently and change the row's height. A class that sounds like a color might also set a border width. Utility-class frameworks such as Tailwind work the same way. A utility class is ordinary CSS, so a color utility and a height utility ask the browser for different work. Check what a change actually sets.
 
 ## Why moving with transform can cost less
 
 Here's the practical rule: to move, fade, or scale something on screen, animate `transform` and `opacity` instead of `top`, `left`, `width`, or `height`.
 
-Changing `top` or `height` changes geometry, so each step of the animation can need layout and paint again. A `transform` changes where the browser _draws_ a box that's already laid out, and `opacity` changes how transparent it is. So the browser can often keep the content it already painted and rasterized, and only composite it at a new position or transparency for each step.
+Changing `top` or `height` changes geometry, so each step of the animation can need layout and paint again. A `transform` changes where the browser _draws_ a box that's already laid out. `opacity` changes how transparent it is. So the browser can often keep the content it already painted and rasterized, and only composite it at a new position or transparency for each step.
 
-The one caveat is "often". The browser decides case by case, and things such as scaling to a new raster scale or revealing new content can still bring work back. If an animation stutters, record it with the steps later in this article instead of assuming.
+The one caveat is "often". The browser decides case by case. Things such as scaling to a new raster scale or revealing new content can still bring work back. If an animation stutters, record it with the steps later in this article instead of assuming.
 
 The rest of this section explains what a transform changes on the page, which matters as soon as you use one.
 
 ### What a transform changes and what it leaves alone
 
-Start with two rows, A followed by B. In **normal flow**, the default arrangement, each block takes up space and B starts where A's space ends. The browser first decides A's size and position, then where B goes.
+Start with two rows, A followed by B. In **normal flow**, the default arrangement, each block takes up space. B starts where A's space ends. The browser first decides A's size and position, then where B goes.
 
-Changing A's `height` changes its layout size, so B moves down. A transform only changes how A is drawn: A keeps its original space, so B stays where it was.
+Changing A's `height` changes its layout size, so B moves down. A transform only changes how A is drawn. A keeps its original space, so B stays where it was.
 
-Here's a concrete comparison. A starts at 200 × 40 CSS pixels, with B right below it and no margins or gaps. A **CSS pixel** is the unit CSS uses for page layout; on high-density screens, one CSS pixel covers several physical pixels. The example uses `transform-origin: top left`, so scaling grows from A's top-left corner instead of from its center.
+Here's a concrete comparison. A starts at 200 × 40 CSS pixels, with B right below it and no margins or gaps. A **CSS pixel** is the unit CSS uses for page layout. On high-density screens, one CSS pixel covers several physical pixels. The example uses `transform-origin: top left`, so scaling grows from A's top-left corner instead of from its center.
 
 | Change to A                   | Space A takes in normal flow | How A is drawn                   | Top of B, measured from A's top |
 | ----------------------------- | ---------------------------- | -------------------------------- | ------------------------------- |
@@ -159,17 +201,17 @@ Here's a concrete comparison. A starts at 200 × 40 CSS pixels, with B right bel
 
 What to notice:
 
-- **With `scale(2)`, A is drawn over B's space instead of pushing B down.** A transformed box can overlap its neighbors, and it can make a container overflow, so clipping or scrollbars may change.
+- **With `scale(2)`, A is drawn over B's space instead of pushing B down.** A transformed box can overlap its neighbors. The box can also make a container overflow, so clipping or scrollbars may change.
 - **With `scale(0.5)`, B doesn't move up** to fill the space that now looks empty.
 - **Scaling isn't the same as giving text more room.** A wider box lets text wrap into fewer lines. Scaling enlarges the lines that were already laid out.
 
 ### `top` and `left` move positioned boxes
 
-`top` and `left` only work on elements with a `position` other than the default `static`, and what they do depends on that mode. `position: relative; top: 24px` draws the box 24 pixels lower while keeping its original space, so B doesn't move. `position: absolute` takes the box out of normal flow entirely, so other boxes ignore its size. [CSS layout fundamentals](/dump/blog/css-layout-fundamentals/) covers these modes in its positioning section.
+`top` and `left` only work on elements with a `position` other than the default `static`. What they do depends on that mode. `position: relative; top: 24px` draws the box 24 pixels lower while keeping its original space, so B doesn't move. `position: absolute` takes the box out of normal flow entirely, so other boxes ignore its size. [CSS layout fundamentals](/dump/blog/css-layout-fundamentals/) covers these modes in its positioning section.
 
-So "the neighbors didn't move" doesn't tell you whether layout ran. Animating `top` or `left` still asks the browser to recalculate the box's position for every step, and a `transform` animation often doesn't.
+So "the neighbors didn't move" doesn't tell you whether layout ran. Animating `top` or `left` still asks the browser to recalculate the box's position for every step. A `transform` animation often doesn't.
 
-A common belief is that CSS animations are always cheap and JavaScript animations are always expensive. What matters is which property changes. A CSS animation of `height` still asks for layout on every step, and JavaScript that updates a `transform` doesn't.
+A common belief is that CSS animations are always cheap and JavaScript animations are always expensive. What matters is which property changes. A CSS animation of `height` still asks for layout on every step. JavaScript that updates a `transform` doesn't.
 
 ## When reading a size makes the browser work
 
@@ -181,7 +223,7 @@ Suppose the browser has already laid out a collapsed row and knows its height. N
 
 This is **forced synchronous layout**: a read forces the browser to do layout work immediately instead of at its next screen update. Reading a size isn't expensive by itself. If the layout is already up to date, the browser just returns the stored value. The problem comes from writing, then reading, then writing again in a loop.
 
-`offsetHeight` returns a whole number of CSS pixels for the element's height, including padding and borders but not margins, and it ignores transforms. `getBoundingClientRect()` returns a rectangle measured from the **viewport**, the visible area of the page, includes the effect of transforms, and can contain fractions. They answer different questions, but either one can force layout.
+`offsetHeight` returns a whole number of CSS pixels for the element's height, including padding and borders but not margins. `offsetHeight` ignores transforms. `getBoundingClientRect()` returns a rectangle measured from the **viewport**, the visible area of the page. That rectangle includes the effect of transforms and can contain fractions. The two APIs answer different questions, but either one can force layout.
 
 ### Two ways to expand and measure every row
 
@@ -224,11 +266,17 @@ function expandBatched() {
 
 What to notice: the first read still forces layout, because the new heights don't exist yet. But that one layout covers all 24 changes, so the other 23 reads reuse it.
 
-The page also wraps each button's work in **User Timing** marks. `performance.mark()` records a named timestamp, and `performance.measure()` records a named interval between two marks. They show up in the browser's Performance panel, so you can find the expansion in a recording. They show when the code ran, not when its pixels appeared.
+The page also wraps each button's work in **User Timing** marks. `performance.mark()` records a named timestamp. `performance.measure()` records a named interval between two marks. Both show up in the browser's Performance panel, so you can find the expansion in a recording. They show when the code ran, not when its pixels appeared.
 
 ### Try the full page
 
-Save the three files below as `index.html`, `rendering.css`, and `rendering.js` in one folder, then open `index.html` in a Chromium-based browser. There's no build step. Besides the two expand buttons, the page has a completion checkbox and an editor for each task, used later in this article, and a theme switcher. The editor slides in with a short `transform` and `opacity` animation, which is turned off when the operating system asks for reduced motion.
+Save the three files below in one folder:
+
+- `index.html`
+- `rendering.css`
+- `rendering.js`
+
+Then open `index.html` in a Chromium-based browser. There's no build step. Besides the two expand buttons, the page has a completion checkbox and an editor for each task, both used later in this article. It also has a theme switcher. The editor slides in with a short `transform` and `opacity` animation, which is turned off when the operating system asks for reduced motion.
 
 <details>
 <summary>The complete <code>index.html</code></summary>
@@ -597,7 +645,13 @@ The status line reports the sum of the row heights. It leaves out the gaps betwe
 
 An optimization has to measure the same thing as the code it replaces. In both versions, each height is read after that row's details are visible. In this layout, revealing another row can move a row down the page but doesn't change its height. So revealing everything first gives the same 24 heights.
 
-That reasoning depends on the layout. If you measured positions instead of heights, if rows shared an equal-height grid, or if one row's change could change another row's available width, reordering might change the answers. Batching is only safe when it doesn't change which state you measure.
+That reasoning depends on the layout. Reordering might change the answers in any of these cases:
+
+- You measured positions instead of heights.
+- Rows shared an equal-height grid.
+- One row's change could change another row's available width.
+
+Batching is only safe when it doesn't change which state you measure.
 
 The general rule:
 
@@ -610,12 +664,19 @@ A loop that alternates read, write, read, write and forces layout each time is c
 
 Use the demo page to confirm that the interleaved version really forces layout once per row. Record one interaction at a time, so other work doesn't mix in.
 
-1. Reload the page so it starts with 24 collapsed rows, the editor closed, and nothing marked done. Keep the same window size, zoom, and theme for both runs.
-2. Open DevTools, select the **Performance** panel, and click the record button.
-3. Click **Expand: interleaved (inefficient)** once, then stop the recording.
-4. Find `expand-interleaved` in the **Timings** track. Below it, in the **Main** track, you'll see the click handler with many small **Recalculate Style** and **Layout** entries nested inside it. Entry names can vary slightly between browser versions.
-5. Click one of the Layout entries and look at its stack trace in the details pane at the bottom. It points to the `offsetHeight` read in `expandInterleaved`. The **Insights** sidebar may also flag it as a forced reflow.
-6. Reload the page and repeat with **Expand: batched**. Check that the status line shows the same heights as before.
+1. Reload the page so it starts with:
+   - 24 collapsed rows
+   - the editor closed
+   - nothing marked done
+2. Keep these the same for both runs:
+   - window size
+   - zoom
+   - theme
+3. Open DevTools and select the **Performance** panel. Click the record button.
+4. Click **Expand: interleaved (inefficient)** once, then stop the recording.
+5. Find `expand-interleaved` in the **Timings** track. Below it, in the **Main** track, you'll see the click handler with many small **Recalculate Style** and **Layout** entries nested inside it. Entry names can vary slightly between browser versions.
+6. Click one of the Layout entries and look at its stack trace in the details pane at the bottom. It points to the `offsetHeight` read in `expandInterleaved`. The **Insights** sidebar may also flag it as a forced reflow.
+7. Reload the page and repeat with **Expand: batched**. Check that the status line shows the same heights as before.
 
 Recorded in Chromium 152 with a 960 × 800 CSS-pixel viewport, the work inside the two expansion marks looked like this:
 
@@ -626,15 +687,27 @@ Recorded in Chromium 152 with a 960 × 800 CSS-pixel viewport, the work inside t
 | Measured expanded row heights                          | 24 values of 122 CSS px | The same 24 values |
 | Sum of row heights, excluding gaps                     | 2928 CSS px             | 2928 CSS px        |
 
-Your heights and timings will differ with your fonts, window size, and machine, but the pattern to look for is the same: one layout per row for the interleaved version, one layout in total for the batched one. Each recording also shows one more Layout after the marks. That's the browser laying out the updated status text, and it isn't part of the comparison.
+Your heights and timings will differ with:
 
-Fix the cause the recording shows, then record the same interaction again. Be careful that a faster version still does the same job: a test gets faster if you remove the details text or measure a different state, but the product doesn't get any better.
+- your fonts
+- your window size
+- your machine
+
+But the pattern to look for is the same: one layout per row for the interleaved version, one layout in total for the batched one. Each recording also shows one more Layout after the marks. That's the browser laying out the updated status text. That Layout isn't part of the comparison.
+
+Fix the cause the recording shows, then record the same interaction again. Be careful that a faster version still does the same job. A test gets faster if you remove the details text or measure a different state. But the product doesn't get any better.
 
 ## Why a slow handler makes animation stutter
 
 A display refreshing at 60 Hz, 60 times per second, shows a new image roughly every 16.7 ms. At 120 Hz, it's roughly every 8.3 ms. If the browser wants a new image ready for the next refresh, everything needed to produce it has to fit in that interval. That includes your JavaScript and the browser's own style, layout, and paint work.
 
-A **thread** is a sequence of work that runs one step at a time. Each page has a **main thread**, which runs your JavaScript, handles events, and does most of the style, layout, and paint work. While a JavaScript function is running, that thread can't do anything else, including rendering.
+A **thread** is a sequence of work that runs one step at a time. Each page has a **main thread**, which:
+
+- runs your JavaScript
+- handles events
+- does most of the style, layout, and paint work
+
+While a JavaScript function is running, the main thread can't do anything else, including rendering.
 
 The browser does use other threads for some rendering work. But any update that needs the main thread has to wait until your JavaScript finishes.
 
@@ -651,9 +724,9 @@ Imagine a 60 Hz display and a handler that starts at time zero and keeps the mai
 66.7 ms    Next refresh the update can aim for.
 ```
 
-The display keeps showing the last image during those refreshes, so the animation freezes in place. When it updates again, a time-based animation jumps ahead to catch up with the time that passed. Uneven, late updates like these make motion stutter, and that visible stutter is called **jank**.
+The display keeps showing the last image during those refreshes, so the animation freezes in place. In the first frame drawn with a new animation position, a time-based animation jumps ahead to catch up with the time that passed. Uneven, late updates like these make motion stutter. That visible stutter is called **jank**.
 
-A handler shorter than 16.7 ms can still cause a missed refresh if it starts late or leaves too little time for the rest of the work. So a fast handler alone doesn't prove the screen updated quickly, and an average frames-per-second number can hide a few long gaps.
+A handler shorter than 16.7 ms can still cause a missed refresh if it starts late or leaves too little time for the rest of the work. So a fast handler alone doesn't prove the screen updated quickly. An average frames-per-second number can also hide a few long gaps.
 
 For how tasks, microtasks, and rendering take turns on the main thread, see [JavaScript engines and runtimes](/dump/blog/javascript-engines-and-runtimes/).
 
@@ -661,35 +734,41 @@ For how tasks, microtasks, and rendering take turns on the main thread, see [Jav
 
 Imagine the browser keeps the editor's rasterized pixels separately from the rest of the page. Then it can move or fade the editor by compositing those pixels in a new place, without painting every letter again. That separately kept piece is a **composited layer**.
 
-The browser composites on a separate **compositor thread**. A CSS `transform` or `opacity` animation that's already running can be handed to that thread, and then it keeps moving even while a long JavaScript handler blocks the main thread. That's the second reason `transform` and `opacity` are good animation choices. Not every animation qualifies, though, so check the recording if a running animation still stutters.
+The browser composites on a separate **compositor thread**. A CSS `transform` or `opacity` animation that's already running can be handed to that thread. The animation then keeps moving even while a long JavaScript handler blocks the main thread. That's the second reason `transform` and `opacity` are good animation choices. Not every animation qualifies, though, so check the recording if a running animation still stutters.
 
 ### JavaScript-driven animation still needs the main thread
 
-An animation that uses JavaScript to calculate each new `transform` value needs that JavaScript to run on the main thread for every step. So a long handler still blocks it, even though the property is a cheap one to render. The demo's editor avoids this: its click handler only reveals the panel, and a CSS animation produces every step after that.
+An animation that uses JavaScript to calculate each new `transform` value needs that JavaScript to run on the main thread for every step. So a long handler still blocks it, even though the property is a cheap one to render. The demo's editor avoids this. Its click handler only reveals the panel. A CSS animation produces every step after that.
 
-When you do drive an animation from JavaScript, use `requestAnimationFrame()`. It runs your callback just before the browser's next render, which makes it the right place to set the next animation value. Use the timestamp it passes to your callback to work out how far the animation should have moved, rather than moving a fixed number of pixels per call. The callback runs on the same main thread, though, so 55 ms of work inside it still blocks for 55 ms, and a write followed by a size read inside it still forces layout.
+When you do drive an animation from JavaScript, use `requestAnimationFrame()`. It runs your callback just before the browser's next render, which makes it the right place to set the next animation value. Use the timestamp it passes to your callback to work out how far the animation should have moved, rather than moving a fixed number of pixels per call. The callback runs on the same main thread, though. So 55 ms of work inside it still blocks for 55 ms. A write followed by a size read inside it still forces layout.
 
 ### Elements, stacking contexts, and layers are different things
 
 Three structures are easy to confuse:
 
 - A **DOM element** is a node in the document, such as a button or a paragraph.
-- A **stacking context** is a group of elements that CSS stacks together when content overlaps. Properties such as `transform`, `opacity` below 1, and a positioned element with a `z-index` create one. `z-index` only orders elements within the same stacking context. That's why `z-index: 9999` sometimes doesn't bring a dropdown to the front: the dropdown is trapped inside a parent's stacking context, which is itself stacked below something else.
+- A **stacking context** is a group of elements that CSS stacks together when content overlaps. Properties such as `transform`, `opacity` below 1, and a positioned element with a `z-index` create one. `z-index` only orders elements within the same stacking context. That's why `z-index: 9999` sometimes doesn't bring a dropdown to the front. The dropdown is trapped inside a parent's stacking context, which is itself stacked below something else.
 - A **composited layer** is the browser's own choice of how to split rendered content into pieces it can composite separately.
 
-There isn't one layer per element, and creating a stacking context doesn't guarantee its own layer. The browser decides how to group content, and those decisions can change as the page and its animations change.
+There isn't one layer per element. Creating a stacking context doesn't guarantee its own layer either. The browser decides how to group content. Those decisions can change as the page and its animations change.
 
 ### Layers cost memory and work too
 
-Each layer's pixels take up memory, rasterizing them takes work, and the compositor has to combine them all. Large layers and high-density screens make each of those more expensive. Using the GPU for compositing doesn't make extra layers free.
+Each layer adds cost:
 
-`will-change: transform` tells the browser an element is likely to change, which can make it prepare a layer in advance. It also keeps those resources reserved and creates a stacking context. So don't add it to every task row. Start without it, and only try it on a specific element when a recording shows a problem it could fix. The demo page doesn't need it.
+- its pixels take up memory
+- rasterizing each layer takes work
+- the compositor has to combine all the layers
+
+Large layers and high-density screens make each of those more expensive. Using the GPU for compositing doesn't make extra layers free.
+
+`will-change: transform` tells the browser an element is likely to change, which can make it prepare a layer in advance. `will-change: transform` also keeps those resources reserved. That declaration also creates a stacking context. So don't add it to every task row. Start without it. Only try it on a specific element when a recording shows a problem it could fix. The demo page doesn't need it.
 
 ### Check drawing and layers in DevTools
 
 When you suspect drawing rather than layout, check it directly:
 
-- **Paint flashing:** open the DevTools command menu (Ctrl+Shift+P, or Cmd+Shift+P on macOS), run **Show Rendering**, and turn on **Paint flashing**. Toggle one task's checkbox in the demo page. Only the repainted area flashes green, so you can see that a color change doesn't repaint every row. It shows where paint happened, not how long it took.
+- **Paint flashing:** open the DevTools command menu (Ctrl+Shift+P, or Cmd+Shift+P on macOS) and run **Show Rendering**. Turn on **Paint flashing**. Toggle one task's checkbox in the demo page. Only the repainted area flashes green, so you can see that a color change doesn't repaint every row. Paint flashing shows where paint happened, not how long it took.
 - **The editor's layers:** record opening the editor in the Performance panel. You'll see style, layout, and paint work when it appears, then the animation steps. The **Layers** panel (in the DevTools "More tools" menu) shows which layers exist and why each one was created.
 
 The word `transform` in your CSS, or a recording without obvious Layout entries, isn't proof that an animation runs entirely on the compositor. The Performance panel and Layers panel are where you confirm it.
@@ -698,21 +777,28 @@ The word `transform` in your CSS, or a recording without obvious Layout entries,
 
 In an Angular app, a performance recording can show two kinds of cost:
 
-- **Angular's work:** scheduling updates, evaluating template bindings, checking components, and changing DOM values.
-- **The browser's work:** responding to the changed DOM and CSS with style, layout, and drawing.
+- **Angular's work:**
+  - scheduling updates
+  - evaluating template bindings
+  - checking components
+  - changing DOM values
+- **The browser's work:** responding to the changed DOM and CSS with:
+  - style
+  - layout
+  - drawing
 
-Both matter, and they're fixed differently.
+Both matter. But they're fixed differently.
 
-Don't read sizes inside template expressions. A **binding** connects a value in the template, such as `{{ title }}` or `[hidden]="..."`, to the DOM, and Angular re-evaluates bindings each time it checks the component. A method that reads `offsetHeight` from a binding can force layout on every check.
+Don't read sizes inside template expressions. A **binding** connects a value in the template, such as `{{ title }}` or `[hidden]="..."`, to the DOM. Angular re-evaluates bindings each time it checks the component. A method that reads `offsetHeight` from a binding can force layout on every check.
 
-Use `@for (...; track task.id)` so Angular can match each task to its existing DOM element instead of recreating rows. That reduces Angular's work and the DOM changes. It doesn't make a genuinely taller row cheaper to lay out.
+Use `@for (...; track task.id)` so Angular can match each task to its existing DOM element instead of recreating rows. That reduces Angular's work and the DOM changes. Tracking doesn't make a genuinely taller row cheaper to lay out.
 
 ### Measure after Angular has updated the DOM
 
 Here's the batched expansion as an Angular component. It uses three Angular pieces:
 
-- A **signal** holds a value and tells Angular when it changes, so Angular can update the parts of the template that read it. `signal(false)` creates one, `expanded()` reads it, and `expanded.set(true)` changes it.
-- `viewChildren("row")` returns a signal containing every element in the template marked `#row`. Each one is wrapped in an `ElementRef`, and its `nativeElement` property is the actual DOM element.
+- A **signal** holds a value and tells Angular when it changes, so Angular can update the parts of the template that read it. `signal(false)` creates one. `expanded()` reads it. `expanded.set(true)` changes it.
+- `viewChildren("row")` returns a signal containing every element in the template marked `#row`. Each one is wrapped in an `ElementRef`. The `ElementRef`'s `nativeElement` property is the actual DOM element.
 - `afterNextRender` runs a callback once, after Angular has next updated the DOM. Its `read` phase is meant for reading sizes, so Angular groups those reads together instead of mixing them with DOM writes.
 
 Save this as `task-rows.ts` in an Angular application, and add the earlier `rendering.css` as a global stylesheet:
@@ -781,10 +867,10 @@ export class TaskRows {
 
 What to notice:
 
-- `expandAndMeasure()` changes the `expanded` signal and then asks for a measurement after the next render. Here "render" means Angular has written the new DOM values. The browser hasn't necessarily painted anything yet, and the first `offsetHeight` read still forces one layout, just like the batched JavaScript version.
+- `expandAndMeasure()` changes the `expanded` signal and then asks for a measurement after the next render. Here "render" means Angular has written the new DOM values. The browser hasn't necessarily painted anything yet. The first `offsetHeight` read still forces one layout, just like the batched JavaScript version.
 - The result goes into another signal, `measurement`, which the template displays.
 
-`afterNextRender` needs an **injection context**. That's the window in which Angular can supply a component's dependencies: while it's creating the component, which covers the constructor and field initializers, and a few other places such as provider factory functions. A click handler runs later, outside that window. So the component stores its `Injector` in a field initializer and passes it to `afterNextRender` explicitly. The [dependency injection article](/dump/blog/angular-dependency-injection/) explains injectors in detail.
+`afterNextRender` needs an **injection context**. That's the window in which Angular can supply a component's dependencies. The injection context covers the time while Angular is creating the component, which includes the constructor and field initializers. The context also covers a few other places, such as provider factory functions. A click handler runs later, outside that window. So the component stores its `Injector` in a field initializer and passes it to `afterNextRender` explicitly. The [dependency injection article](/dump/blog/angular-dependency-injection/) explains injectors in detail.
 
 Render callbacks such as `afterNextRender` don't run during server-side rendering or prerendering, so this measurement only happens in the browser.
 
@@ -807,7 +893,7 @@ If a real feature needs to react whenever an element's size changes, rather than
 
 Back to the three questions from the start:
 
-1. **A small DOM change can be slow** because the browser may have to redo style, layout, paint, rasterization, and compositing for everything the change affects, and that can be much more than the one element you touched.
+1. **A small DOM change can be slow** because the browser may have to redo style, layout, paint, rasterization, and compositing for everything the change affects. That can be much more than the one element you touched.
 2. **`transform` usually costs less than `top` or `left`** because it changes where already-painted content is drawn, so the browser can often skip layout and paint and only composite. A running CSS `transform` or `opacity` animation can even continue on the compositor thread while the main thread is busy.
 3. **Reading a height can make the browser work** because the browser has to give you the current answer, so it runs any pending style and layout right away.
 
@@ -815,7 +901,7 @@ In practice, that comes down to three habits:
 
 - Don't read sizes right after writing to the DOM inside a loop. Make all the writes, then do all the reads.
 - Animate `transform` and `opacity`, not `top`, `left`, `width`, or `height`.
-- Record the interaction in the Performance panel before optimizing, and record it again afterwards to check that the fix worked and the result didn't change.
+- Record the interaction in the Performance panel before optimizing. Record it again afterwards to check that the fix worked and the result didn't change.
 
 ## Check your understanding
 
