@@ -2,7 +2,6 @@
 title: "Make your own signals: signal and effect"
 description: "Build signal and effect in plain JavaScript to see how an effect finds out which signals it reads, without anyone listing them."
 pubDate: "2026-12-08T09:00:00Z"
-draft: true
 tags:
   - javascript
   - angular

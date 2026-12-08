@@ -2,7 +2,6 @@
 title: "Make your own signals: computed"
 description: "Add computed to a hand-built signal and effect, and see why a write has to mark everything that depends on it before any effect runs."
 pubDate: "2026-12-08T10:00:00Z"
-draft: true
 tags:
   - javascript
   - angular
