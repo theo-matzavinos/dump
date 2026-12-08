@@ -52,6 +52,18 @@ instead of
 
 > The next section looks at what `app.CreateClient()` starts.
 
+### Skip warm-up builds
+
+**Status:** leaning, 1 of 1.
+
+Build the version the article is about from the start, instead of first building a simpler version that only exists to show the problem. From loozo's comment on the signals draft ("do we need an observer pattern intro?"). Offered a shrunk version that shows only the usage and the problem, loozo picked dropping the warm-up entirely. That pick says nothing yet about whether a short motivation snippet is fine.
+
+### Start building right away in a build-your-own article
+
+**Status:** leaning, 2 of 2.
+
+Open with what the thing is and start building it, without a puzzle, a long prerequisites list, or setup steps. From the signals draft on 2026-12-08: loozo rejected the opening (code first, then a puzzle, a three-item prerequisites list, and numbered run steps) with "i like none of this". loozo then pointed at their own earlier tutorial, which opens with "a signal is, at its core, a closure over a value", and picked its shape for the draft. Confound: the rejection gave no reason, so the puzzle, the prerequisites, and the setup weren't judged separately.
+
 ## Judgments
 
 All from "Two tasks, one key, every test green: testing an ASP.NET Core API from the outside", collected on 2026-11-24 through the question tool. Round 4 compared alternatives for passages the pilot revision was unsure about. Its stakes pair compared two statements, not a statement against the published question. Round 5, after the rollout, compared rewrites the implementers had marked uncertain in the component composition article against its published text.
@@ -78,3 +90,13 @@ All from "Two tasks, one key, every test green: testing an ASP.NET Core API from
 | 5 | Three-noun subject before a definition | List | List |
 | 5 | What the article builds | List | List |
 | 5 | Reader scenario | List | Numbered steps |
+| signals review | "A value with a list of listeners", make your own signals draft, 2026-12-08 | Skip warm-up builds | Drop the section entirely (over shrinking it to the usage, or keeping it) |
+| signals review | Opening, make your own signals draft, 2026-12-08 | Start building right away | Rejected the puzzle opening, then picked the shape of loozo's seegnals tutorial |
+| signals review | Rewritten opening and "A value in a closure", make your own signals draft, 2026-12-08 | Start building right away | Approved as shown |
+| signals review | "Letting the read record the reader", make your own signals draft, 2026-12-08 | none (split sentences already applied) | Approved as shown |
+| signals review | "An effect that runs again", make your own signals draft, 2026-12-08 | none | Approved as shown |
+| signals review | "Skipping writes that change nothing", make your own signals draft, 2026-12-08 | none | Approved as shown |
+| signals review | "Dependencies that change between runs", make your own signals draft, 2026-12-08 | none (split sentences already applied) | Approved as shown |
+| signals review | "How Angular does the same thing", make your own signals draft, 2026-12-08 | none (split sentences and term definitions already applied) | Approved as shown |
+| signals review | "What you built", make your own signals draft, 2026-12-08 | none (split sentence and a concrete noun already applied) | Approved as shown |
+| signals review | "Sources and further reading", make your own signals draft, 2026-12-08 | none | Approved as shown |

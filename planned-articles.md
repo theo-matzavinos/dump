@@ -2819,3 +2819,72 @@ Out of scope: Keycloak in a container beyond one paragraph; testing the mail cli
 **Draft verification:** The code is rebuilt in `/tmp/dump-testing-article/taskboard` from the background work article's code, with the unused KeyPerFile package reference dropped (`start`), the HTTP `CreateTaskTests` (`http`), the `TaskBoardApp` assembly fixture with a Testcontainers PostgreSQL and `EnsureCreated` (`container`), `MigrateAsync` (`migrations`), and the emptied table plus the removed worker (`isolation`), with variants for the header cleanup at three stages, `ConfigureAppConfiguration`, the missing migration at two stages, each isolation fix alone, parallel classes, and three diagnostics; all copied to `~/Projects/dump-code/taskboard` as `testing/draft/<name>`, with scripts and `results.md` in `~/Projects/dump-code/testing/draft/`. Rerun with Docker through the measurement setup, Ryuk on: the opening against the real API in `Production` with a Keycloak token (`/tasks/1` and `/tasks/2`, no key row; an `idempotencyKey` header got one task); 18 of 18 passing with the cleanup on the starting code; the HTTP tests failing 3 with the cleanup (`/tasks/1` against `/tasks/2`, `Created` against `UnprocessableEntity`, 8 against 1) at the `http` stage and at the end state; `ConfigureAppConfiguration` (9 of 18 failing without the developer database; 3 to 5 failing and 4 tasks written per run with it); the fresh clone's 17 failures with connection refused; two simultaneous runs of the starting code failing 6 to 13 tests each in three rounds, and of the end state passing; the first run pulling the images (about 19 s); a fresh clone of the end state passing in 8.2 s with the build and 6.8 to 6.9 s later, against 2.7 to 3.3 s with the hand-started database; the container start (3.2 to 3.3 s), `MigrateAsync` (0.54 to 0.61 s), and `EnsureCreatedAsync` (0.48 to 0.52 s); the `DockerUnavailableException`; a killed test host (container gone 10 to 12 s later with Ryuk, still running after 30 s without); the missing migration (18 passing with `EnsureCreated`, `POST /tasks` `500` with `42703` and `GET /tasks/1` `200` on the real API, 18 failing with `PendingModelChangesWarning` with migrations); the shared database (the worker test failing in 7 of 12 runs, 10 of 12 at the `EnsureCreated` stage; 52 of 52 passing with the emptied table; 10 of 12 failing with only the worker removed; 12 of 12 for the end state); four class orders in four runs; parallel classes (6.0 to 6.4 s against 6.9 to 7.0 s); a template copy (13 to 17 ms); Keycloak's start (23.3 s). `WebApplicationFactory`'s steps were checked in ASP.NET Core and .NET source at v10.0.13, `UseKestrel` against 9.0 and 10.0 source, the Testcontainers PostgreSQL module's wait and defaults in 4.16.0 source, and Ryuk's 10 s reconnection timeout in its README. Some runs were measured while other work loaded the machine, so the article quotes ranges and comparisons. Astro check reports no errors, the dev server renders the page with all eight Contents anchors, ten article links and five section anchors resolve, and every external link answers `200`.
 
 **Publication status (2026-10-21):** loozo approved publication ("good to publish"). Published in commit `d45b6ff` with the draft flag removed and `pubDate` set to `2026-10-21T12:00:00Z`, so it sorts after the background work article from the same day. `backend` was added to the audience of the observable behavior testing article in a separate commit (`8fcdf61`), so the article this one links for test names appears in the backend index. Astro check reports no errors, both GitHub Pages runs succeeded, and the live page, the home and backend indexes (25 backend articles, this one first), the RSS feed (40 items, this one first), all nine internal anchors, and ten linked articles (five links with section anchors) return or resolve correctly; all 21 external links answer `200`.
+
+## Agreed outline: Make your own signals, part 1: signal and effect
+
+First article of a "make your own …" series. Agreed with loozo on 2026-12-08 ("approve and record"); saved for later drafting only, with no drafting or publication authorized. The decisions: plain articles that readers run locally, not TutorialKit (`@tutorialkit/astro` 1.6.0 declares `astro ^4.15.0` against the blog's Astro 6, and its WebContainers need COOP and COEP headers that GitHub Pages can't send); signals split into two articles, this one on `signal` and `effect`, and a later one on `computed`, glitches, mark-dirty-then-pull, batching, and the comparison of the full graph with Angular. This article doesn't mention the second until it exists.
+
+**Working title:** Make your own signals, part 1: signal and effect.
+
+**Reader outcome:** Understand how an effect finds out which signals it depends on without anyone listing them, by building `signal` and `effect` in about 30 lines of plain JavaScript.
+
+**Running example:** The task board's remaining count. `tasks` is a signal and an effect logs how many are left. One `signals.js` file, run with Node 22+ or pasted into the browser console, no dependencies.
+
+**Prerequisites:** the values article for closures and `Object.is`; the change detection article for what signals do in Angular.
+
+### Sections
+
+1. **The count that updates itself.** The end result first: an effect logs the remaining count and logs again after `tasks.update(...)`. The puzzle: nothing told the effect that it reads `tasks`.
+2. **A value with a list of listeners.** The smallest version: `signal()` returns a getter and `set()`, plus a manual `subscribe()`. It works, but every dependency is listed by hand and has to be kept correct.
+3. **Let the read record the dependency.** A module-level `currentEffect`. `effect()` sets it, runs the function, and clears it; the getter adds `currentEffect` to the signal's subscribers. A step-by-step trace of one read and one write.
+4. **Skip writes that change nothing.** Compare with `Object.is` before notifying; mutating a task inside the array notifies nobody, linking the values article.
+5. **Dependencies that change between runs.** An effect behind `if (filter() === "done")` keeps a subscription it no longer reads and runs for nothing. Each effect remembers its signals and unsubscribes before every run. Gotcha: re-subscribing while iterating a `Set` loops forever (re-adding during `for…of` over a `Set` revisits the entry, checked in Node), so notify from a copy.
+6. **How Angular does the same thing.** Checked against `@angular/core` 22.3.2 (`fesm2022/_effect-chunk.mjs`): one global active consumer (`setActiveConsumer`); `producerAccessed` records a producer link on read; links not read again are dropped after the run (`finalizeConsumerAfterComputation`); `Object.is` is the default `equal`. Differences: effects are scheduled instead of run on the spot, signals keep version numbers and a global epoch, and reading a signal during the notification phase throws.
+7. **Closing.** Answer the opening puzzle; a quiz of three questions.
+
+### Boundaries
+
+Out of scope, stated once: `computed`, glitches, batching, nested effects, and scheduling. No mentions of unwritten articles.
+
+### Technical references for later drafting
+
+- Angular signal primitives in `@angular/core` 22.3.2, `fesm2022/_effect-chunk.mjs` (`producerAccessed`, `producerNotifyConsumers`, `consumerBeforeComputation`, `finalizeConsumerAfterComputation`, `signalSetFn`).
+- Angular signals guide: https://angular.dev/guide/signals.
+- ECMAScript `Set.prototype` iteration semantics for entries added during iteration.
+
+**Draft status (2026-12-08):** loozo authorized drafting ("draft part 1"). Written in `src/content/blog/make-your-own-signals-signal-and-effect.md` with `draft: true`; publication, commit, and push aren't authorized. loozo then reviewed it section by section and approved every section. Changes during that review, which supersede the outline above: the opening puzzle, the prerequisites list, and the numbered run steps were dropped ("i like none of this"); the manual-subscribe warm-up section ("A value with a list of listeners") was dropped; the article now follows the shape of loozo's seegnals tutorial (github.com/theo-matzavinos/seegnals): it opens with "a signal is a value kept in a closure" and builds in small steps (a value in a closure, letting the read record the reader, an effect that runs again, skipping writes that change nothing, dependencies that change between runs with a `Set`-loop subsection, how Angular does the same thing, what you built); the intro links only the values article, and the Angular section links change detection where it's used. Kept from the outline: the title without "part 1", the `showCount` toggle, `try`/`finally` in the final `effect`, and the four-row Angular mapping table. Review notes are in `docs/voice-profile.md` (round "signals review").
+
+**Draft verification (after the review):** Every `js` block was extracted from the article and run in Node, with the snippets combined as the prose says: the closure signal (`2`, `3`), the first effect (`1 left`, `2 left`), the `Object.is` set (`1 left`, then `0 left` only after `update`), the toggle before cleanup (`1 left`, `Count hidden`, `Count hidden`), the `Set` loop (stops after 5 rounds), and the complete block with the tail (`1 left`, `Count hidden`, `2 left`, `3 left`); all outputs match the article's comments. All 14 blocks pass Prettier 3.6.2. `astro check` reports 0 errors, the build passes with the draft absent from `dist`, and both cross-article links and the `#signals-compare-values-with-objectis` anchor exist in the build. Angular claims were checked earlier against `@angular/core` 22.3.2 (npm build and `packages/core/primitives/signals/src/{graph,signal,equality}.ts` at tag `v22.3.2`), and the seven external links answered `200`. Not checked: the rendered page and the mermaid diagram in a browser, because no browser is installed in the sandbox.
+
+## Agreed outline: Make your own signals, part 2: computed
+
+Second article of the signals pair. Agreed with loozo on 2026-12-08 ("record as shown"), outlined before drafting part 1 so part 1's code fits; saved for later drafting only, with no drafting or publication authorized. The decisions: keep the versions section (readers build it themselves, accepting the density of about 70 lines) instead of explaining versions only in the Angular comparison or splitting into a third article; part 1 stays as agreed, and this article changes `effect()` to restore the previous `currentEffect` instead of clearing it, when nesting first appears.
+
+**Working title:** Make your own signals, part 2: computed.
+
+**Reader outcome:** Understand why a derived value has to be both a reader and a readable signal, why it marks dependents dirty instead of recomputing right away, and how that keeps effects from seeing a mix of old and new values.
+
+**Running example:** Part 1's `signals.js`, extended. `remaining` and `total` derive from `tasks`, and an effect logs `${remaining()} of ${total()} left`.
+
+**Prerequisites:** part 1; the JavaScript engines article for microtasks.
+
+### Sections
+
+1. **A count that's briefly wrong.** `remaining` and `total` built from part 1's tools as effects that write into other signals. Adding a task logs `2 of 2 left`, then `2 of 3 left` (reproduced in Node with a naive version on 2026-12-08). Name it a glitch: one effect sees one updated value and one stale value.
+2. **A signal that reads other signals.** `computed()` is both a subscriber and a readable signal. It runs inside an effect, so `effect()` restores the previous `currentEffect` instead of clearing it; a one-line change to part 1's code, made when it's needed.
+3. **Compute on read, keep the result.** The computation runs on first read and the result is reused; a write only marks the computed dirty, and the next read recomputes it.
+4. **Mark everything first, then run effects.** A write walks downstream and marks every dependent dirty without running anything; then effects run, and each `computed` they read recomputes on demand. The opening example logs only `2 of 3 left`.
+5. **A computed that comes out the same.** Completing a task leaves `total` at 3, so effects that read only `total` shouldn't run. Each signal gets a version number; a dirty effect first asks its dependencies whether their versions really changed.
+6. **Two writes, one run.** Two writes in a row run an effect twice; queue effects in a microtask so they run once after the current code finishes.
+7. **How Angular does the same thing.** Checked against `@angular/core` 22.3.2: `COMPUTED_NODE` with `UNSET` and `COMPUTING`, which detects cycles; `producerNotifyConsumers` only marks dirty, and reading during that pass throws; `consumerPollProducersForChange` compares versions; root effects are queued with a scheduler and notify change detection (`ROOT_EFFECT_NODE.consumerMarkedDirty`), and templates are consumers too, linking the change detection article; one sentence on live consumers: a computed no effect or template reads doesn't stay subscribed, unlike this version.
+8. **Closing.** Answer the opening glitch; a quiz of three questions.
+
+### Boundaries
+
+Out of scope, stated once: errors thrown inside `computed`, cycles beyond one sentence, `untracked`, effect cleanup functions, `linkedSignal`, and `resource`. No mentions of unwritten articles.
+
+### Technical references for later drafting
+
+- Angular signal primitives in `@angular/core` 22.3.2: `fesm2022/_effect-chunk.mjs` (`createComputed`, `COMPUTED_NODE`, `producerUpdateValueVersion`, `consumerPollProducersForChange`, `producerNotifyConsumers`, `runEffect`) and `fesm2022/_pending_tasks-chunk.mjs` (`ROOT_EFFECT_NODE`, `VIEW_EFFECT_NODE`).
+- Angular signals guide: https://angular.dev/guide/signals.
+- The JavaScript engines article's microtask section.
