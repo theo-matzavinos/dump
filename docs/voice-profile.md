@@ -100,3 +100,12 @@ All from "Two tasks, one key, every test green: testing an ASP.NET Core API from
 | signals review | "How Angular does the same thing", make your own signals draft, 2026-12-08 | none (split sentences and term definitions already applied) | Approved as shown |
 | signals review | "What you built", make your own signals draft, 2026-12-08 | none (split sentence and a concrete noun already applied) | Approved as shown |
 | signals review | "Sources and further reading", make your own signals draft, 2026-12-08 | none | Approved as shown |
+| computed review | Opening and "Deriving a value with an effect", make your own signals computed draft, 2026-12-08 | Start building right away | Approved as shown |
+| computed review | "A signal that reads other signals", make your own signals computed draft, 2026-12-08 | Say what it is before what it isn't (negation already reworded) | Approved as shown |
+| computed review | "Computing when someone reads it", make your own signals computed draft, 2026-12-08 | none (negation reworded, split sentences and a numbered glitch walkthrough already applied) | Approved as shown |
+| computed review | "Marking everything before running effects", make your own signals computed draft, 2026-12-08 | none (two negations reworded and two split sentences already applied) | Approved as shown |
+| computed review | "A computed that comes out the same", make your own signals computed draft, 2026-12-08 | none (negations reworded, `Map` defined, split instruction and a traced numbered walkthrough already applied) | Approved as shown |
+| computed review | "Two writes, one run", make your own signals computed draft, 2026-12-08 | none (ambiguous "first line" already clarified) | Approved as shown |
+| computed review | "How Angular does the same thing", make your own signals computed draft, 2026-12-08 | none (slogan bullet lead, vague actor and split sentences already fixed, with three accuracy fixes) | Approved as shown |
+| computed review | "What you built", make your own signals computed draft, 2026-12-08 | none (split sentences and a recap accuracy fix already applied) | Approved as shown |
+| computed review | "Sources and further reading", make your own signals computed draft, 2026-12-08 | none | Approved as shown |
